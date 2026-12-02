@@ -1054,17 +1054,25 @@ body.side-locked .side > * {
 }
 
 .ask-box {
-  width: 320px;
-  padding: 16px;
+  width: 380px;
+  max-width: calc(100vw - 48px);
+  padding: 20px 22px 16px;
   background: var(--card);
-  border-radius: 12px;
+  border-radius: 14px;
   box-shadow: var(--shadow-3);
 }
 
 .ask-t {
-  font-size: 13.5px;
+  font-size: 15px;
+  font-weight: 600;
   color: var(--ink);
-  margin-bottom: 10px;
+  margin-bottom: 8px;
+}
+
+.ask-msg {
+  font-size: 13px;
+  line-height: 1.85;
+  color: var(--ink-2);
 }
 
 .ask-box .inp {
@@ -1075,8 +1083,19 @@ body.side-locked .side > * {
 .ask-ft {
   display: flex;
   justify-content: flex-end;
-  gap: 8px;
-  margin-top: 12px;
+  gap: 10px;
+  margin-top: 18px;
+}
+
+/* 危险操作按钮：压过 settings.css 里的 .sbtn.solid */
+.sbtn.solid.is-danger {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: #fff;
+}
+
+.sbtn.solid.is-danger:hover {
+  filter: brightness(.94);
 }
 
 .ask-msg {
@@ -1225,6 +1244,7 @@ body.side-locked .side > * {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  min-height: 150px;
   padding: 14px 16px;
   border: 1px solid var(--line);
   border-radius: 12px;
@@ -1250,6 +1270,7 @@ body.side-locked .side > * {
   display: flex;
   align-items: center;
   gap: 10px;
+  min-height: 34px;
 }
 
 .sk-card__ico {
@@ -1266,30 +1287,55 @@ body.side-locked .side > * {
 }
 
 .sk-card__nm {
+  flex: 1;
+  min-width: 0;
   font-size: 13.5px;
   font-weight: 600;
   color: var(--ink);
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .sk-card__desc {
   margin: 0;
-  min-height: 42px;
+  flex: none;
+  /* flex:1 会把高度拉过两行，line-clamp 就失效了（第三行露一半压在底部行上）。
+     行高用整数 px：1.7 倍的 21.25px 会让 clamp 高度取整后裁掉首行顶部一两个像素 */
+  max-height: 63px;
   font-size: 12.5px;
-  line-height: 1.7;
+  line-height: 21px;
   color: var(--ink-2);
   display: -webkit-box;
-  -webkit-line-clamp: 2;
+  -webkit-line-clamp: 3;
   -webkit-box-orient: vertical;
   overflow: hidden;
+  word-break: break-word;
 }
 
 .sk-card__ft {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 10px;
+  margin-top: auto;
+}
+
+/* 来源标签落在右上角，和标题同一行，不占底部 */
+.sk-card__hd .sk-card__tag {
+  margin-left: auto;
+}
+
+.sk-card__tag {
+  flex: none;
+  font-size: 11.5px;
+  color: var(--ink-3);
+  white-space: nowrap;
 }
 
 .sk-card__more {
+  flex: none;
   font-size: 12px;
   color: var(--ink-3);
 }
@@ -1313,11 +1359,11 @@ body.side-locked .side > * {
 
 .sk-detail__box {
   position: relative;
-  width: min(560px, calc(100vw - 48px));
-  padding: 26px 28px;
-  border-radius: 16px;
+  width: min(480px, calc(100vw - 48px));
+  padding: 20px 22px 16px;
+  border-radius: 14px;
   background: var(--card);
-  box-shadow: 0 24px 60px rgba(16, 20, 28, .24);
+  box-shadow: var(--shadow-3);
 }
 
 .sk-detail__x {
@@ -1373,10 +1419,41 @@ body.side-locked .side > * {
 }
 
 .sk-detail__desc {
-  margin: 0;
+  margin: 0 0 12px;
   font-size: 13px;
   line-height: 1.9;
   color: var(--ink-2);
+}
+
+.sk-detail__info {
+  border-top: 1px solid var(--line);
+  padding-top: 4px;
+}
+
+.sk-detail__row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 0;
+  font-size: 12.5px;
+}
+
+.sk-detail__row + .sk-detail__row {
+  border-top: 1px solid var(--line);
+}
+
+.sk-detail__row .k {
+  flex: none;
+  width: 64px;
+  color: var(--ink-3);
+}
+
+.sk-detail__row .v {
+  color: var(--ink);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 
@@ -1412,6 +1489,9 @@ body.side-locked .side > * {
 }
 
 .cron-card {
+  display: flex;
+  flex-direction: column;
+  min-height: 150px;
   border: 1px solid var(--line);
   border-radius: 12px;
   background: var(--card);
@@ -1430,9 +1510,17 @@ body.side-locked .side > * {
 
 .cron-card__hd {
   display: flex;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 16px;
   padding-bottom: 14px;
+}
+
+/* 标题和描述要撑满扣除操作区后的整行宽度：
+   不写 flex:1 时这个 div 的宽度等于内容的 min-content，中文会提前折行，右边空一大片 */
+.cron-card__txt {
+  flex: 1;
+  min-width: 0;
 }
 
 .cron-card__nm {
@@ -1445,15 +1533,16 @@ body.side-locked .side > * {
 }
 
 .cron-card__desc {
-  margin-top: 4px;
+  margin-top: 6px;
   font-size: 12.5px;
-  line-height: 1.7;
-  color: var(--ink-3);
+  line-height: 21px;
+  max-height: 42px;
+  color: var(--ink-2);
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
-  min-height: 34px;
+  word-break: break-word;
 }
 
 .cron-card__right {
@@ -1496,6 +1585,7 @@ body.side-locked .side > * {
 .cron-card__ft {
   display: flex;
   justify-content: space-between;
+  margin-top: auto;
   padding: 10px 0;
   border-top: 1px solid var(--line);
   font-size: 12px;
@@ -1542,13 +1632,13 @@ body.side-locked .side > * {
 
 .cron-modal__box {
   position: relative;
-  width: min(520px, calc(100vw - 48px));
+  width: min(480px, calc(100vw - 48px));
   max-height: calc(100vh - 80px);
   overflow: auto;
-  padding: 24px 26px 18px;
-  border-radius: 16px;
+  padding: 20px 22px 16px;
+  border-radius: 14px;
   background: var(--card);
-  box-shadow: 0 24px 60px rgba(16, 20, 28, .24);
+  box-shadow: var(--shadow-3);
 }
 
 .cron-modal__x {
@@ -1569,8 +1659,9 @@ body.side-locked .side > * {
 .cron-modal__x:hover { background: var(--soft-2); color: var(--ink); }
 
 .cron-modal__box h3 {
-  margin: 0 0 18px;
-  font-size: 15.5px;
+  margin: 0 0 14px;
+  font-size: 15px;
+  font-weight: 600;
   color: var(--ink);
 }
 
@@ -1795,18 +1886,18 @@ body.side-locked .side > * {
 
 .cron-modal__grid {
   display: grid;
-  grid-template-columns: 1.15fr 0.95fr 1.05fr;
-  gap: 10px;
+  grid-template-columns: 1.02fr 0.9fr 1.28fr;
+  gap: 8px;
   margin-bottom: 12px;
 }
 
 .cron-field {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   height: 40px;
   min-width: 0;
-  padding: 0 10px;
+  padding: 0 9px;
   border: 1px solid var(--line);
   border-radius: 10px;
   background: var(--card);
@@ -2028,3 +2119,446 @@ body.side-locked .side > * {
 }
 
 .cron-cal__clear:hover { background: var(--soft-2); }
+
+
+/* ============ 插件 ============ */
+.pg-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 12px;
+}
+
+.pg-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 172px;
+  padding: 16px 18px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--card);
+  transition: border-color .15s ease, box-shadow .15s ease, transform .15s ease;
+}
+
+.pg-card:hover {
+  border-color: var(--brand-weak);
+  box-shadow: 0 6px 18px rgba(16, 20, 28, .07);
+  transform: translateY(-1px);
+}
+
+.pg-card__hd {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  /* 两行高度（名称 + 版本行），同一行卡片的描述、备注才能横向对齐 */
+  min-height: 46px;
+}
+
+.pg-card__ico {
+  flex: none;
+  align-self: flex-start;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: var(--brand-weak);
+  color: var(--brand-strong);
+  display: grid;
+  place-items: center;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.pg-card__txt {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.pg-card__nm {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pg-card__meta {
+  min-height: 17px;
+  font-size: 12px;
+  line-height: 17px;
+  color: var(--ink-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pg-card__act {
+  flex: none;
+  align-self: flex-start;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+}
+
+/* 有新版本：箭头 + 新版本号，跟在当前版本后面 */
+.pg-card__new {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: 6px;
+  color: var(--brand);
+  font-weight: 500;
+  vertical-align: -2px;
+}
+
+.pg-card__new svg {
+  width: 12px;
+  height: 12px;
+}
+
+/* 图标按钮：卸载这类次要操作，hover 才明显 */
+.pg-ico {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink-3);
+  cursor: pointer;
+  transition: background-color .12s ease, color .12s ease;
+}
+
+.pg-ico svg {
+  width: 16px;
+  height: 16px;
+}
+
+.pg-ico:hover {
+  background: var(--soft-2);
+  color: var(--danger);
+}
+
+.pg-update {
+  height: 28px;
+  padding: 0 12px;
+}
+
+.pg-card__pill {
+  font-size: 12px;
+  color: var(--brand);
+}
+
+.pg-card__desc {
+  margin: 0;
+  flex: none;
+  /* 同 .sk-card__desc：flex:1 会把高度拉过两行，line-clamp 失效后文字压到底部行 */
+  max-height: 42px;
+  font-size: 12.5px;
+  line-height: 21px;
+  color: var(--ink-2);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: break-word;
+}
+
+.pg-card__note {
+  margin-top: auto;
+  font-size: 11.5px;
+  color: var(--ink-3);
+}
+
+.pg-card__log {
+  margin-top: 2px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: var(--soft-2);
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: var(--ink-2);
+  word-break: break-all;
+  max-height: 62px;
+  overflow: hidden;
+}
+
+.pg-install {
+  height: 28px;
+  padding: 0 14px;
+}
+
+
+.pg-uninstall {
+  height: 28px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink-3);
+  font-family: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+  transition: color .12s ease, border-color .12s ease;
+}
+
+.pg-uninstall:hover {
+  border-color: rgba(214, 69, 69, .35);
+  color: var(--danger);
+}
+
+
+/* 插件安装/卸载进度条：不确定进度，来回跑 */
+.pg-progress {
+  position: relative;
+  height: 3px;
+  margin-top: 2px;
+  border-radius: 2px;
+  background: var(--soft-2);
+  overflow: hidden;
+}
+
+.pg-progress span {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 38%;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--brand);
+  animation: pgRun 1.15s ease-in-out infinite;
+}
+
+@keyframes pgRun {
+  0% { transform: translateX(-110%); }
+  100% { transform: translateX(300%); }
+}
+
+
+/* 插件卡片：真实品牌 logo */
+.pg-card__ico--img {
+  background: transparent;
+  padding: 0;
+}
+
+.pg-card__ico img {
+  height: 24px;
+  width: auto;
+  max-width: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+
+/* ============ 概览 · 指标条 ============ */
+.ov-kpi {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.ov-kpi__i {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  padding: 12px 14px;
+  min-width: 0;
+}
+
+.ov-kpi__n {
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.ov-kpi__l {
+  margin-top: 3px;
+  font-size: 11.5px;
+  color: var(--ink-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ============ 概览 · 两列 ============ */
+.ov-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr);
+  gap: 12px;
+  align-items: stretch;
+  margin-bottom: 12px;
+}
+
+.ov-grid > .card {
+  margin-bottom: 0;
+}
+
+/* ============ 概览 · 运行耗时 ============ */
+.ov-perf {
+  display: flex;
+  flex-direction: column;
+}
+.ov-perf__now {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  margin: 2px 0 10px;
+}
+
+.ov-perf__now b {
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.ov-perf__unit {
+  font-size: 11.5px;
+  color: var(--ink-3);
+}
+
+.ov-perf__now .sp {
+  flex: 1;
+}
+
+.ov-perf__now .pill {
+  transform: translateY(-2px);
+}
+
+.ov-chart {
+  flex: 1;
+  min-height: 88px;
+  margin-bottom: 10px;
+}
+
+.ov-chart svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.ov-chart__empty {
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11.5px;
+  color: var(--ink-3);
+  background: var(--soft-2);
+  border-radius: 8px;
+}
+
+.ov-perf__foot {
+  display: flex;
+  gap: 16px;
+  margin-top: auto;
+  padding-top: 9px;
+  border-top: 1px solid var(--line);
+  font-size: 11.5px;
+  color: var(--ink-3);
+}
+
+.ov-perf__foot b {
+  font-weight: 500;
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ============ 概览 · 最近活动 ============ */
+.ov-act {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--line);
+  cursor: pointer;
+}
+
+.ov-act:first-child {
+  padding-top: 2px;
+}
+
+.ov-act:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+
+.ov-act__ico {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  background: var(--soft-2);
+  color: var(--ink-2);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+}
+
+.ov-act__ico svg {
+  width: 13px;
+  height: 13px;
+}
+
+.ov-act__txt {
+  flex: 1;
+  min-width: 0;
+}
+
+.ov-act__nm {
+  font-size: 12.5px;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transition: color .12s;
+}
+
+.ov-act:hover .ov-act__nm {
+  color: var(--brand);
+}
+
+.ov-act__meta {
+  margin-top: 1px;
+  font-size: 11px;
+  color: var(--ink-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ov-act__time {
+  flex: none;
+  font-size: 11.5px;
+  color: var(--ink-3);
+}
+
+.ov-acts .empty {
+  padding: 14px 0 6px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--ink-3);
+}
+
+@media (max-width: 780px) {
+  .ov-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ov-kpi {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

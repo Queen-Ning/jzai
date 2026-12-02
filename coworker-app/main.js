@@ -1572,6 +1572,17 @@ function createTray() {
 
 // ===== 窗口管理 =====
 
+/**
+ * 加载渲染页并绕开缓存。
+ * index.html 一旦被 Chromium 缓存，它里面 <link> 引用的样式表也跟着用旧版本，
+ * 表现就是「改了 CSS、重开客户端还是老样子」。每次加载带一个不同的 query 即可。
+ */
+function loadRendererPage(win, htmlPath, extra) {
+  const options = { query: { v: String(Date.now()) } };
+  if (extra && extra.hash) options.hash = extra.hash;
+  return win.loadFile(htmlPath, options);
+}
+
 function createWindow() {
   perfMetrics.mark('create-window-start');
   console.log(`[main] createWindow 开始: __dirname=${__dirname} resourcesPath=${process.resourcesPath}`);
@@ -1602,7 +1613,9 @@ function createWindow() {
   const htmlPath = path.join(__dirname, 'renderer', 'index.html');
   console.log(`[main] loadFile: ${htmlPath} exists=${fs.existsSync(htmlPath)}`);
   perfMetrics.mark('load-file-start');
-  mainWindow.loadFile(htmlPath);
+  // 给页面 URL 带一个每次启动都不同的 query：index.html 本身被缓存时，
+  // 里面引用的样式表也会跟着停留在旧版本，改完 CSS 重开还是老样子。
+  loadRendererPage(mainWindow, htmlPath);
 
   // 渲染进程加载诊断:加载失败/渲染错误/崩溃全部落盘,便于"无界面"时定位
   mainWindow.webContents.on('did-fail-load', (_e, code, desc, url) => {
@@ -1637,11 +1650,6 @@ function createWindow() {
     clearTimeout(loadTimeout);
   });
 
-  // Note: Disabled console-message listener to avoid infinite loop
-  // The renderer console logs are already captured in the log file
-  // mainWindow.webContents.on('console-message', (_e, level, message, line, sourceId) => {
-  //   console.log(`[renderer:lvl${level}] ${message} (${sourceId}:${line})`);
-  // });
   mainWindow.webContents.on('render-process-gone', (_e, details) => {
     console.error('[renderer] render-process-gone', details);
     console.error('[renderer] 崩溃原因:', JSON.stringify(details));
@@ -1691,6 +1699,24 @@ function createWindow() {
       console.log('[Window] Ctrl+R 重载前端');
       mainWindow.webContents.reloadIgnoringCache();
     }
+  });
+
+  // 焦点在聊天区的 webview 里时，按键先落到 guest，主窗口收不到 before-input-event，
+  // 表现为「按了 Ctrl+R 样式却没变」。给挂上来的 guest 补一份同样的处理。
+  mainWindow.webContents.on('did-attach-webview', (_event, guest) => {
+    guest.on('before-input-event', (event, input) => {
+      if (input.type !== 'keyDown') return;
+      if (input.key === 'F12' || (input.control && input.shift && input.key === 'I')) {
+        event.preventDefault();
+        mainWindow.webContents.toggleDevTools();
+        return;
+      }
+      if ((input.control || input.meta) && !input.shift && input.key.toLowerCase() === 'r') {
+        event.preventDefault();
+        console.log('[Window] Ctrl+R（webview 内）重载前端');
+        mainWindow.webContents.reloadIgnoringCache();
+      }
+    });
   });
 
   mainWindow.on('closed', () => {
@@ -2166,8 +2192,31 @@ async function dingtalkRegistrationPost(pathname, body, signal) {
 }
 
 /**
- * 把钉钉通道配置写到平台（唯一真源）。
- * 故意不写本地 openclaw.json：那份会被 jianzhi-bridge 的配置热更新整份覆盖。
+ * 把通道配置写进本地 openclaw.json。
+ * channels 现在由客户端管理：平台那份只留档，桥接不再下发（见 jianzhi-bridge 的过滤逻辑）。
+ */
+function writeLocalChannelConfig(channelId, body) {
+  try {
+    const p = getOpenClawJsonPath();
+    const cfg = fs.existsSync(p) ? JSON.parse(fs.readFileSync(p, 'utf8')) : {};
+    if (!cfg.channels) cfg.channels = {};
+    if (body && body.enabled === false) {
+      delete cfg.channels[channelId];
+    } else {
+      cfg.channels[channelId] = Object.assign({}, cfg.channels[channelId] || {}, body || {});
+    }
+    fs.writeFileSync(p, JSON.stringify(cfg, null, 2), 'utf8');
+    console.log('[Channel] 本地通道配置已更新:', channelId);
+    return true;
+  } catch (err) {
+    console.warn('[Channel] 写本地通道配置失败:', err.message);
+    return false;
+  }
+}
+
+/**
+ * 把钉钉通道配置写到平台（留档用）。
+ * 本地那份才是运行依据，先生效再看平台写没写成功。
  */
 async function putChannelConfig(channelId, body) {
   const axios = require('axios');
@@ -2186,6 +2235,10 @@ async function putChannelConfig(channelId, body) {
   }
 
   const url = `${mainUrl}/api/cw/config/channel/${encodeURIComponent(channelId)}`;
+
+  // 通道以本地为准：先落地，再去平台留档。平台写失败只影响后台可见性，不影响生效。
+  writeLocalChannelConfig(channelId, body);
+
   try {
     const response = await axios.put(url, body, {
       timeout: 15000,
@@ -2197,7 +2250,8 @@ async function putChannelConfig(channelId, body) {
     return response.data || {};
   } catch (error) {
     const apiMessage = error.response && error.response.data && error.response.data.message;
-    throw new Error(apiMessage || error.message || '保存钉钉通道配置失败');
+    console.warn(`[Channel] 平台留档失败（本地已生效）: ${apiMessage || error.message}`);
+    return { ok: true, localOnly: true };
   }
 }
 
@@ -2210,33 +2264,49 @@ async function putDingtalkChannelConfig(body) {
  * 平台 GET /api/cw/config/channel/:channelId 只返回 clientId / clientSecret 的掩码，
  * 明文永不下发，界面只能显示"已设置"与首尾各 4 位。
  */
+function maskSecret(v) {
+  const str = String(v || '');
+  if (!str) return '';
+  if (str.length <= 8) return str.slice(0, 2) + '****';
+  return str.slice(0, 4) + '****' + str.slice(-4);
+}
+
+/**
+ * 读取钉钉通道配置（本地为准，密钥脱敏）。
+ * 返回结构对齐平台老接口，前端不用改：{ ok, channelId, configured, config, secretsSet }
+ */
 async function getDingtalkChannelConfig() {
-  const axios = require('axios');
-  const persisted = readPersistentToken();
-
-  if (!persisted || !persisted.token) {
-    throw new Error('未找到 CoWorker 凭据，请重新激活客户端');
-  }
-  if (isLegacyJwtToken(persisted.token)) {
-    throw new Error('本地凭据已失效，请重新激活客户端');
-  }
-
-  const mainUrl = String(persisted.mainUrl || '').replace(/\/+$/, '');
-  if (!mainUrl) {
-    throw new Error('未找到服务器地址，请重新激活客户端');
-  }
-
-  const url = `${mainUrl}/api/cw/config/channel/dingtalk-connector`;
+  const p = getOpenClawJsonPath();
+  let cfg = {};
   try {
-    const response = await axios.get(url, {
-      timeout: 15000,
-      headers: { Authorization: `Bearer ${persisted.token}` },
-    });
-    return response.data || {};
-  } catch (error) {
-    const apiMessage = error.response && error.response.data && error.response.data.message;
-    throw new Error(apiMessage || error.message || '读取钉钉通道配置失败');
+    cfg = fs.existsSync(p) ? JSON.parse(fs.readFileSync(p, 'utf8')) : {};
+  } catch (err) {
+    console.warn('[DingTalk] 读取本地配置失败:', err.message);
+    cfg = {};
   }
+
+  const ch = (cfg.channels || {})['dingtalk-connector'] || null;
+  if (!ch) {
+    return {
+      ok: true,
+      channelId: 'dingtalk-connector',
+      configured: false,
+      config: null,
+      secretsSet: { clientId: false, clientSecret: false },
+    };
+  }
+
+  const masked = Object.assign({}, ch);
+  if (ch.clientId) masked.clientId = maskSecret(ch.clientId);
+  if (ch.clientSecret) masked.clientSecret = maskSecret(ch.clientSecret);
+
+  return {
+    ok: true,
+    channelId: 'dingtalk-connector',
+    configured: true,
+    config: masked,
+    secretsSet: { clientId: !!ch.clientId, clientSecret: !!ch.clientSecret },
+  };
 }
 
 /** 钉钉通道是否已配置过（决定启动时要不要补装插件） */
@@ -2323,6 +2393,8 @@ async function ensureDingtalkPlugin() {
   const target = path.join(extensionsDir, 'dingtalk-connector');
   const marker = path.join(target, 'dist', 'index.mjs');
   if (fs.existsSync(marker)) return true;
+  // 也可能装在 npm/projects 下（插件页「安装」走的就是那条路），别当成没装
+  if (findInstalledPlugin('@dingtalk-real-ai/dingtalk-connector', 'dingtalk-connector')) return true;
 
   const resourcesPath = process.resourcesPath || path.join(__dirname, '..', 'resources');
   const bundledTar = path.join(resourcesPath, 'extensions', 'dingtalk-connector.tar.gz');
@@ -2376,6 +2448,357 @@ async function ensureDingtalkPlugin() {
 
   throw new Error('钉钉插件安装失败：' + (lastErr?.message || '未知错误'));
 }
+
+/* ---------------- 插件（按需下载安装）----------------
+ * 插件不随安装包分发，用到时才从 npm 现装：
+ *   openclaw plugins install <spec>
+ * openclaw 自己解析依赖，并按 runtime 版本挑兼容版本（0.8.27 装不上会回落 0.8.25）。
+ * 目录暂时写死在客户端，跑通后再挪到平台下发。
+ * ---------------------------------------------- */
+
+const CONNECTOR_CATALOG = [
+  {
+    id: 'dingtalk-connector',
+    name: '钉钉',
+    icon: 'dingtalk',
+    desc: '把 AI 员工接进钉钉群和单聊，群里 @ 它就能干活。',
+    spec: '@dingtalk-real-ai/dingtalk-connector',
+    pkg: '@dingtalk-real-ai/dingtalk-connector',
+    channel: 'dingtalk-connector',
+    note: '装完去设置里扫码绑定机器人',
+  },
+  {
+    id: 'openclaw-lark',
+    name: '飞书',
+    icon: 'feishu',
+    desc: '接飞书群与单聊，成员 @ 机器人就能派活。',
+    spec: '@larksuite/openclaw-lark',
+    pkg: '@larksuite/openclaw-lark',
+    channel: 'openclaw-lark',
+    note: '装完在设置里填 App ID / App Secret',
+  },
+  {
+    id: 'openclaw-weixin',
+    name: '微信',
+    icon: 'wechat',
+    desc: '扫码登录微信助理，指令在微信里直接下发给 AI 员工。',
+    spec: '@tencent-weixin/openclaw-weixin',
+    pkg: '@tencent-weixin/openclaw-weixin',
+    channel: 'openclaw-weixin',
+    note: '装完在设置里扫码登录',
+  },
+];
+
+/** 找到 OpenClaw 运行时目录（与 startGateway 同一套候选） */
+function resolveOpenclawRoot() {
+  const candidates = [
+    path.join(process.resourcesPath || '', 'openclaw'),
+    path.join(__dirname, '..', 'openclaw'),
+    path.join(process.resourcesPath || '', 'app', 'openclaw'),
+  ];
+  for (const p of candidates) {
+    if (p && fs.existsSync(path.join(p, 'openclaw.mjs'))) return p;
+  }
+  return null;
+}
+
+/** CLI 用的 node：优先能满足 openclaw 版本门槛的，最后才回退 */
+function resolveCliNode() {
+  const candidates = [
+    path.join(process.resourcesPath || '', 'node24', 'node.exe'),
+    path.join(__dirname, '..', 'node24', 'node.exe'),
+    path.join(process.resourcesPath || '', 'runtime', 'win-x64', 'node.exe'),
+    'D://Program Files\\nodejs\\node.exe',
+  ];
+  for (const c of candidates) {
+    if (c && fs.existsSync(c)) return c;
+  }
+  return resolveNodeBinary();
+}
+
+/** 判断某个 npm 包是否装好：extensions/ 与 npm/projects/ 两处都看 */
+function findInstalledPlugin(pkgName, channelId) {
+  const stateDir = getOpenClawConfigPath();
+  const dirs = [path.join(getExtensionsPath(), channelId)];
+  const projectsDir = path.join(stateDir, 'npm', 'projects');
+  try {
+    for (const slug of fs.readdirSync(projectsDir)) {
+      dirs.push(path.join(projectsDir, slug, 'node_modules', ...pkgName.split('/')));
+    }
+  } catch (_) { /* 还没装过任何 npm 插件 */ }
+
+  for (const dir of dirs) {
+    const pj = path.join(dir, 'package.json');
+    if (!fs.existsSync(pj)) continue;
+    try {
+      const d = JSON.parse(fs.readFileSync(pj, 'utf8'));
+      if (d && d.name === pkgName) return { version: d.version || '', dir };
+    } catch (_) { /* 半成品目录，跳过 */ }
+  }
+  return null;
+}
+
+/** openclaw CLI 会打 ASCII 边框和一堆无关 warning，进度里只留有用的行 */
+function cleanCliLine(raw) {
+  const line = String(raw || '').replace(/^[\s|]+/, '').replace(/[\s|]+$/, '').trim();
+  if (!line) return '';
+  if (/^[+\-=|.\s]+$/.test(line)) return '';
+  if (/^Config warnings:?$/i.test(line)) return '';
+  if (/pnpm workspace dependencies/i.test(line)) return '';
+  if (/duckduckgo-plugin/i.test(line)) return '';
+  return line;
+}
+
+/**
+ * 断开通道：删掉本地配置里的整个 channels.<id>，凭证寄存在 channels-parked.json。
+ *
+ * 不走 config.patch：那是深合并，删不掉 key，写空字符串还会让配置校验失败
+ * （clientId must be a non-empty string），最后热重载失败、旧长连接残留。
+ * 直接改文件，网关监听文件变化自己重载，约 1 秒断开，不用重启进程。
+ */
+ipcMain.handle('channel-disconnect', async (_event, payload) => {
+  const channelId = String((payload && payload.channelId) || '').trim();
+  if (!channelId) return { ok: false, error: '缺少通道 id' };
+
+  try {
+    const cfgPath = getOpenClawJsonPath();
+    if (!fs.existsSync(cfgPath)) return { ok: false, error: '配置文件不存在' };
+
+    const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+    const node = (cfg.channels || {})[channelId];
+    if (!node) return { ok: true, already: true };
+
+    // 凭证寄存到旁边，重新绑定时能直接恢复
+    const parkedPath = path.join(getOpenClawConfigPath(), 'channels-parked.json');
+    let parked = {};
+    try {
+      parked = fs.existsSync(parkedPath) ? (JSON.parse(fs.readFileSync(parkedPath, 'utf8')) || {}) : {};
+    } catch (_) { parked = {}; }
+    parked[channelId] = Object.assign({}, parked[channelId] || {}, node);
+    fs.writeFileSync(parkedPath, JSON.stringify(parked, null, 2), 'utf8');
+
+    delete cfg.channels[channelId];
+    fs.writeFileSync(cfgPath, JSON.stringify(cfg, null, 2), 'utf8');
+    console.log('[Channel] 已断开并移除通道:', channelId, '| 凭证已寄存');
+    return { ok: true };
+  } catch (err) {
+    console.error('[Channel] 断开通道失败:', err.message);
+    return { ok: false, error: err.message };
+  }
+});
+
+/** registry 版本查询缓存：10 分钟内不重复请求，避免每次进页面都打网络 */
+const CONNECTOR_VER_CACHE = new Map();
+
+/**
+ * 装过但没真的升上去的版本：插件与 runtime 版本强绑定，
+ * 比如 latest 是 0.8.27 但本机 openclaw 只兼容 0.8.25，
+ * 装完仍是 0.8.25。记下来，别再反复提示「可更新」。
+ */
+const CONNECTOR_UNUSABLE = new Map();
+
+async function fetchLatestVersion(pkgName) {
+  const hit = CONNECTOR_VER_CACHE.get(pkgName);
+  if (hit && Date.now() - hit.at < 10 * 60 * 1000) return hit.latest;
+
+  let latest = '';
+  try {
+    const axios = require('axios');
+    const url = 'https://registry.npmmirror.com/' + pkgName.replace('/', '%2F');
+    const res = await axios.get(url, { timeout: 5000 });
+    latest = (res.data && res.data['dist-tags'] && res.data['dist-tags'].latest) || '';
+  } catch (err) {
+    console.warn('[Connector] 查询最新版本失败:', pkgName, err.message);
+  }
+  CONNECTOR_VER_CACHE.set(pkgName, { at: Date.now(), latest });
+  return latest;
+}
+
+// IPC: 清掉版本缓存，强制重新查 registry
+ipcMain.handle('connectors:refresh', async () => {
+  CONNECTOR_VER_CACHE.clear();
+  CONNECTOR_UNUSABLE.clear();
+  return { ok: true };
+});
+
+ipcMain.handle('connectors:list', async () => {
+  const items = await Promise.all(CONNECTOR_CATALOG.map(async (c) => {
+    const hit = findInstalledPlugin(c.pkg, c.channel);
+    const installed = !!hit;
+    const version = hit ? hit.version : '';
+    let latest = '';
+    if (installed) latest = await fetchLatestVersion(c.pkg);
+    return {
+      id: c.id,
+      name: c.name,
+      icon: c.icon || '',
+      desc: c.desc,
+      note: c.note,
+      installed,
+      version,
+      latest,
+      hasUpdate: !!(installed && latest && latest !== version && CONNECTOR_UNUSABLE.get(c.pkg) !== latest),
+    };
+  }));
+  return { ok: true, items };
+});
+
+ipcMain.handle('connectors:install', async (event, id) => {
+  const item = CONNECTOR_CATALOG.find((c) => c.id === id);
+  if (!item) return { ok: false, error: '未知插件' };
+
+  const root = resolveOpenclawRoot();
+  if (!root) return { ok: false, error: '找不到 OpenClaw 运行时' };
+
+  const nodeBin = resolveCliNode();
+  const send = (line) => {
+    try { event.sender.send('connector:progress', { id, line }); } catch (_) { /* 窗口已关 */ }
+  };
+
+  send('正在从 npm 下载，首次安装约 2-3 分钟…');
+  let out = '';
+  const result = await new Promise((resolve) => {
+    const child = spawn(nodeBin, [path.join(root, 'openclaw.mjs'), 'plugins', 'install', item.spec], {
+      cwd: root,
+      env: { ...process.env, NO_COLOR: '1' },
+      windowsHide: true,
+    });
+    const onData = (buf) => {
+      const text = String(buf);
+      out += text;
+      text.split(/\r?\n/).forEach((raw) => {
+        const line = cleanCliLine(raw);
+        if (line) send(line);
+      });
+    };
+    child.stdout.on('data', onData);
+    child.stderr.on('data', onData);
+    child.on('error', (err) => resolve({ code: -1, err }));
+    child.on('exit', (code) => resolve({ code }));
+    // 卡住时兜底，别让界面永远停在安装中
+    setTimeout(() => { try { child.kill(); } catch (_) { /* ignore */ } }, 10 * 60 * 1000);
+  });
+
+  const hit = findInstalledPlugin(item.pkg, item.channel);
+  if (!hit) {
+    console.error('[Connector] 安装失败，输出尾部:', out.slice(-2000));
+    return { ok: false, error: (result.err && result.err.message) || '安装失败，没找到装好的插件' };
+  }
+  console.log('[Connector] 安装完成:', item.pkg, hit.version);
+
+  // 装完还不是 latest，说明这个版本跟当前 runtime 不兼容，别再提示更新
+  const wanted = CONNECTOR_VER_CACHE.get(item.pkg);
+  const latest = wanted ? wanted.latest : '';
+  if (latest && hit.version !== latest) {
+    CONNECTOR_UNUSABLE.set(item.pkg, latest);
+    console.log('[Connector] 该版本与本机不兼容，已忽略更新提示:', item.pkg, latest);
+  }
+
+  // 卸载时会把通道配置寄存在 channels-parked.json，装回来就恢复，省得重新扫码
+  try {
+    const parkedPath = path.join(getOpenClawConfigPath(), 'channels-parked.json');
+    if (fs.existsSync(parkedPath)) {
+      const parked = JSON.parse(fs.readFileSync(parkedPath, 'utf8')) || {};
+      const saved = parked[item.channel];
+      if (saved) {
+        const cfgPath = getOpenClawJsonPath();
+        const cfg = fs.existsSync(cfgPath) ? JSON.parse(fs.readFileSync(cfgPath, 'utf8')) : {};
+        if (!cfg.channels) cfg.channels = {};
+        if (!cfg.channels[item.channel]) {
+          cfg.channels[item.channel] = saved;
+          fs.writeFileSync(cfgPath, JSON.stringify(cfg, null, 2), 'utf8');
+          send('已恢复之前的通道配置');
+          console.log('[Connector] 已恢复通道配置:', item.channel);
+        }
+      }
+    }
+  } catch (err) {
+    console.warn('[Connector] 恢复通道配置失败:', err.message);
+  }
+
+  // 新插件要网关重启才会加载，但什么时候重启交给界面问用户
+  return { ok: true, version: hit.version, restartRequired: true };
+});
+
+ipcMain.handle('connectors:uninstall', async (event, id) => {
+  const item = CONNECTOR_CATALOG.find((c) => c.id === id);
+  if (!item) return { ok: false, error: '未知插件' };
+
+  const root = resolveOpenclawRoot();
+  if (!root) return { ok: false, error: '找不到 OpenClaw 运行时' };
+
+  const nodeBin = resolveCliNode();
+  const send = (line) => {
+    try { event.sender.send('connector:progress', { id, line }); } catch (_) { /* 窗口已关 */ }
+  };
+
+  send('正在卸载…');
+  let out = '';
+  await new Promise((resolve) => {
+    const child = spawn(nodeBin, [path.join(root, 'openclaw.mjs'), 'plugins', 'uninstall', item.id, '--force'], {
+      cwd: root,
+      env: { ...process.env, NO_COLOR: '1' },
+      windowsHide: true,
+    });
+    const onData = (buf) => {
+      const text = String(buf);
+      out += text;
+      text.split(/\r?\n/).forEach((raw) => {
+        const line = cleanCliLine(raw);
+        if (line) send(line);
+      });
+    };
+    child.stdout.on('data', onData);
+    child.stderr.on('data', onData);
+    child.on('error', () => resolve({ code: -1 }));
+    child.on('exit', (code) => resolve({ code }));
+    setTimeout(() => { try { child.kill(); } catch (_) { /* ignore */ } }, 5 * 60 * 1000);
+  });
+
+  // CLI 只认它自己装的那套；extensions/ 下手放的它管不到，这里补一刀
+  let hit = findInstalledPlugin(item.pkg, item.channel);
+  const extRoot = path.resolve(getExtensionsPath()) + path.sep;
+  if (hit && path.resolve(hit.dir).startsWith(extRoot) && path.basename(hit.dir) === item.channel) {
+    send('清理 extensions 目录…');
+    try {
+      fs.rmSync(hit.dir, { recursive: true, force: true });
+    } catch (err) {
+      console.warn('[Connector] 删除插件目录失败:', err.message);
+    }
+    hit = findInstalledPlugin(item.pkg, item.channel);
+  }
+
+  if (hit) {
+    console.error('[Connector] 卸载后仍存在:', hit.dir, out.slice(-800));
+    return { ok: false, error: '卸载后仍能找到插件文件：' + hit.dir };
+  }
+
+  // 插件没了，本地 channel 必须一起摘掉，否则网关启动校验会报 unknown channel id
+  try {
+    const cfgPath = getOpenClawJsonPath();
+    if (fs.existsSync(cfgPath)) {
+      const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+      if (cfg.channels && cfg.channels[item.channel]) {
+        // 凭证寄存在旁边，装回来能直接恢复，不用重新扫码
+        const parkedPath = path.join(getOpenClawConfigPath(), 'channels-parked.json');
+        let parked = {};
+        try {
+          parked = fs.existsSync(parkedPath) ? (JSON.parse(fs.readFileSync(parkedPath, 'utf8')) || {}) : {};
+        } catch (_) { parked = {}; }
+        parked[item.channel] = cfg.channels[item.channel];
+        fs.writeFileSync(parkedPath, JSON.stringify(parked, null, 2), 'utf8');
+        delete cfg.channels[item.channel];
+        fs.writeFileSync(cfgPath, JSON.stringify(cfg, null, 2), 'utf8');
+        send('已移除本地通道配置（凭证已寄存）');
+      }
+    }
+  } catch (err) {
+    console.warn('[Connector] 清理本地通道配置失败:', err.message);
+  }
+
+  console.log('[Connector] 已卸载:', item.id);
+  return { ok: true, restartRequired: true };
+});
 
 /** 现场可改的飞书插件来源：<userData>/feishu-plugin.json 里的 {"url": "..."} */
 function feishuPluginConfigUrl() {
@@ -2819,9 +3242,47 @@ async function restartGatewayInternal() {
   stopGateway();
   await delay(500);
   startGateway();
+
+  // 设置窗口依赖网关数据，重启期间留着只会显示过期状态，直接关掉
+  try {
+    if (settingsWindow && !settingsWindow.isDestroyed()) {
+      settingsWindow.close();
+      settingsWindow = null;
+      console.log('[Gateway] 已关闭设置窗口');
+    }
+  } catch (err) {
+    console.warn('[Gateway] 关闭设置窗口失败:', err.message);
+  }
+
+  // 重启后整窗重载：跟退出重进一个效果，避免页面残留旧状态
+  setTimeout(() => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      try {
+        mainWindow.webContents.reload();
+        console.log('[Gateway] 窗口已重新加载');
+      } catch (err) {
+        console.warn('[Gateway] 窗口重载失败:', err.message);
+      }
+    }
+  }, 800);
 }
 
 // IPC: 重启 Gateway（诊断页重试）
+// IPC: 主窗口切到某个菜单页（设置窗口引导用户去装插件时用）
+ipcMain.handle('open-main-view', async (_event, view) => {
+  try {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.show();
+      mainWindow.focus();
+      mainWindow.webContents.send('nav-to-view', String(view || 'plugins'));
+      return { ok: true };
+    }
+    return { ok: false, error: '主窗口不可用' };
+  } catch (err) {
+    return { ok: false, error: err.message };
+  }
+});
+
 ipcMain.handle('restart-gateway', async () => {
   await restartGatewayInternal();
   return { success: true };
@@ -3005,7 +3466,7 @@ function openSettingsWindow(panel) {
     settingsWindow = null;
   });
 
-  settingsWindow.loadFile(path.join(__dirname, 'renderer', 'settings.html'), { hash: target });
+  loadRendererPage(settingsWindow, path.join(__dirname, 'renderer', 'settings.html'), { hash: target });
   return { ok: true };
 }
 

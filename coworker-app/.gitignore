@@ -38,3 +38,10 @@ Thumbs.db
 tmp/
 temp/
 *.tmp
+.tmp/
+.verify*
+
+# 手工备份
+*.bak
+*.bak-*
+*.bak.*

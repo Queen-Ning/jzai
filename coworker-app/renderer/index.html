@@ -5,11 +5,11 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>荐智 CoWorker</title>
-  <link rel="stylesheet" href="styles/tokens.css">
-  <link rel="stylesheet" href="styles/legacy.css">
-  <link rel="stylesheet" href="styles/shell.css">
-  <link rel="stylesheet" href="styles/settings.css">
-  <link rel="stylesheet" href="styles/sidebar-native.css">
+  <link rel="stylesheet" href="styles/tokens.css?v=20261202n">
+  <link rel="stylesheet" href="styles/legacy.css?v=20261202n">
+  <link rel="stylesheet" href="styles/shell.20261202n.css">
+  <link rel="stylesheet" href="styles/settings.css?v=20261202n">
+  <link rel="stylesheet" href="styles/sidebar-native.css?v=20261202n">
 </head>
 
 <body class="side-locked">
@@ -53,6 +53,7 @@
       <div class="sidebar-shell">
         <div class="sidebar-brand">
           <div class="sidebar-brand__identity">
+            <img class="sidebar-brand__logo" src="assets/logo.png" alt="" aria-hidden="true">
             <div class="sd-brand-tx">
               <div class="sidebar-brand__title">荐智 CoWorker</div>
               <div class="jz-brand-sub"><i></i><span id="sdStatus">运行中 · v1.0.0</span></div>
@@ -82,6 +83,10 @@
                 <span class="nav-item__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3l2.5 5.5L20 11l-5.5 2.5L12 19l-2.5-5.5L4 11l5.5-2.5z"/></svg></span>
                 <span class="nav-item__text">技能</span>
                 <span class="jz-beta">BETA</span>
+              </button>
+              <button type="button" class="nav-item" data-view="plugins">
+                <span class="nav-item__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3v4"/><path d="M15 3v4"/><path d="M7 7h10v3a5 5 0 0 1-10 0z"/><path d="M12 15v6"/></svg></span>
+                <span class="nav-item__text">插件</span>
               </button>
               <button type="button" class="nav-item" id="sdMore">
                 <span class="nav-item__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 7h10"/><path d="M4 12h16"/><path d="M4 17h7"/></svg></span>
@@ -141,63 +146,67 @@
           <!-- 概览 -->
           <div class="view on" id="view-overview">
             <div class="hero">
-              <div class="av">荐</div>
+              <div class="av" id="heroAv">荐</div>
               <div>
                 <h1 id="heroTitle">荐智 CoWorker</h1>
                 <p id="heroSub">企业 AI 员工客户端</p>
               </div>
             </div>
 
-            <div class="card">
-              <h3>运行状态</h3>
-              <p class="sub">客户端与 OpenClaw 运行时的当前状态</p>
-              <div class="kvrow"><span class="k">运行时</span><span class="v" id="ovRuntime">—</span><span class="sp"></span>
-                <span class="pill" id="ovRuntimePill"><span class="d"></span>检测中</span></div>
-              <div class="kvrow"><span class="k">服务地址</span><span class="v" id="ovMainUrl">—</span></div>
-              <div class="kvrow"><span class="k">AI 员工</span><span class="v" id="ovCoworker">—</span></div>
-              <div class="kvrow"><span class="k">授权</span><span class="v" id="ovAuth">—</span><span class="sp"></span>
-                <span class="pill" id="ovAuthPill"><span class="d"></span>—</span></div>
-              <div class="kvrow"><span class="k">运行时版本</span><span class="v" id="ovVersion">—</span></div>
-              <div class="kvrow"><span class="k">会话数</span><span class="v" id="ovSessions">—</span></div>
-              <div class="kvrow"><span class="k">网关端口</span><span class="v">127.0.0.1:18789</span></div>
+            <div class="ov-kpi">
+              <div class="ov-kpi__i">
+                <div class="ov-kpi__n" id="kpiSessions">—</div>
+                <div class="ov-kpi__l">会话</div>
+              </div>
+              <div class="ov-kpi__i">
+                <div class="ov-kpi__n" id="kpiCron">—</div>
+                <div class="ov-kpi__l">定时任务</div>
+              </div>
+              <div class="ov-kpi__i">
+                <div class="ov-kpi__n" id="kpiSkills">—</div>
+                <div class="ov-kpi__l">技能</div>
+              </div>
+              <div class="ov-kpi__i">
+                <div class="ov-kpi__n" id="kpiPlugins">—</div>
+                <div class="ov-kpi__l">已安装插件</div>
+              </div>
+            </div>
+
+            <div class="ov-grid">
+              <div class="card">
+                <h3>运行状态</h3>
+                <p class="sub">客户端与 OpenClaw 运行时的当前状态</p>
+                <div class="kvrow"><span class="k">运行时</span><span class="v" id="ovRuntime">—</span><span class="sp"></span>
+                  <span class="pill" id="ovRuntimePill"><span class="d"></span>检测中</span></div>
+                <div class="kvrow"><span class="k">服务地址</span><span class="v" id="ovMainUrl">—</span></div>
+                <div class="kvrow"><span class="k">AI 员工</span><span class="v" id="ovCoworker">—</span></div>
+                <div class="kvrow"><span class="k">授权</span><span class="v" id="ovAuth">—</span><span class="sp"></span>
+                  <span class="pill" id="ovAuthPill"><span class="d"></span>—</span></div>
+                <div class="kvrow"><span class="k">运行时版本</span><span class="v" id="ovVersion">—</span></div>
+                <div class="kvrow"><span class="k">网关端口</span><span class="v">127.0.0.1:18789</span></div>
+              </div>
+
+              <div class="card ov-perf">
+                <h3>运行耗时</h3>
+                <p class="sub">最近 40 次网关请求的往返耗时</p>
+                <div class="ov-perf__now">
+                  <b id="ovPerfNow">—</b><span class="ov-perf__unit">ms</span>
+                  <span class="sp"></span>
+                  <span class="pill" id="ovPerfPill"><span class="d"></span>—</span>
+                </div>
+                <div class="ov-chart" id="ovChart"></div>
+                <div class="ov-perf__foot">
+                  <span>平均 <b id="ovPerfAvg">—</b></span>
+                  <span>峰值 <b id="ovPerfMax">—</b></span>
+                  <span>样本 <b id="ovPerfCnt">0</b></span>
+                </div>
+              </div>
             </div>
 
             <div class="card">
-              <h3>通道</h3>
-              <p class="sub">在微信 / 钉钉里直接给 AI 员工下指令</p>
-              <div class="kvrow"><span class="k">微信助理</span><span class="v" id="ovWechat">—</span><span class="sp"></span>
-                <button class="sbtn" id="ovBindWechat">绑定 / 管理</button></div>
-              <div class="kvrow"><span class="k">钉钉机器人</span><span class="v" id="ovDingtalk">—</span><span class="sp"></span>
-                <button class="sbtn" id="ovBindDingtalk">绑定 / 管理</button></div>
-            </div>
-
-            <div class="card">
-              <h3>快捷操作</h3>
-              <div class="acts">
-                <button class="sbtn solid" id="ovOpenWorkspace">进入工作台</button>
-                <button class="sbtn" id="ovOpenSettings">打开设置</button>
-                <button class="sbtn" id="ovOpenLogs">查看日志</button>
-              </div>
-            </div>
-          </div>
-
-          <!-- 技能 -->
-          <div class="view" id="view-skills">
-            <div class="card">
-              <h3>技能</h3>
-              <p class="sub">AI 员工可调用的能力，由 OpenClaw 运行时管理</p>
-              <div class="list">
-                <div class="lrow"><span class="nm">知识库检索</span><span class="meta">内置</span><span
-                    class="pill ok">可用</span></div>
-                <div class="lrow"><span class="nm">图纸分析</span><span class="meta">内置</span><span
-                    class="pill ok">可用</span></div>
-                <div class="lrow"><span class="nm">报表生成</span><span class="meta">内置</span><span
-                    class="pill ok">可用</span></div>
-              </div>
-              <div class="acts">
-                <button class="sbtn" id="skOpenWorkspace">在控制台中管理</button>
-                <span class="hint">技能启停、技能工坊请进入 OpenClaw 控制台操作。</span>
-              </div>
+              <h3>最近活动</h3>
+              <p class="sub">会话更新与定时任务执行，点击直接跳转</p>
+              <div class="ov-acts" id="ovActs"><div class="empty">正在读取…</div></div>
             </div>
           </div>
           <!-- 通用数据页：定时任务 / 所有会话 / 工作台 / 用量 / 智能体 … 共用 -->

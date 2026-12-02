@@ -1482,12 +1482,20 @@ body.dark {
 }
 
 .sc-card__ico {
-  width: 28px;
-  height: 28px;
+  width: 32px;
+  height: 32px;
   flex: none;
   display: inline-flex;
   align-items: center;
   justify-content: center;
+}
+
+.sc-card__logo {
+  height: 22px;
+  width: auto;
+  max-width: 100%;
+  object-fit: contain;
+  display: block;
 }
 
 .sc-card__ico svg {

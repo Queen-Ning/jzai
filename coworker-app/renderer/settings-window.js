@@ -350,12 +350,12 @@
   /** 渠道没有开关：填了 ID / Secret 就生效，保存时自动置 enabled */
   const CHANNEL_NO_SWITCH = ['dingtalk-connector', 'feishu'];
 
-  /** 渠道图标：品牌色圆角块 + 白色 logo（路径取自图标库，内联以离线可用） */
-  const CHANNEL_ICONS = {
-    wechat: `<svg viewBox="0 0 48 48" aria-hidden="true"><rect width="48" height="48" rx="13" fill="#07C160"/><g transform="translate(9 9) scale(1.25)" fill="#fff"><path fill="currentColor" d="M8.691 2.188C3.891 2.188 0 5.476 0 9.53c0 2.212 1.17 4.203 3.002 5.55a.59.59 0 0 1 .213.665l-.39 1.48c-.019.07-.048.141-.048.213c0 .163.13.295.29.295a.33.33 0 0 0 .167-.054l1.903-1.114a.86.86 0 0 1 .717-.098a10.2 10.2 0 0 0 2.837.403c.276 0 .543-.027.811-.05c-.857-2.578.157-4.972 1.932-6.446c1.703-1.415 3.882-1.98 5.853-1.838c-.576-3.583-4.196-6.348-8.596-6.348M5.785 5.991c.642 0 1.162.529 1.162 1.18a1.17 1.17 0 0 1-1.162 1.178A1.17 1.17 0 0 1 4.623 7.17c0-.651.52-1.18 1.162-1.18zm5.813 0c.642 0 1.162.529 1.162 1.18a1.17 1.17 0 0 1-1.162 1.178a1.17 1.17 0 0 1-1.162-1.178c0-.651.52-1.18 1.162-1.18m5.34 2.867c-1.797-.052-3.746.512-5.28 1.786c-1.72 1.428-2.687 3.72-1.78 6.22c.942 2.453 3.666 4.229 6.884 4.229c.826 0 1.622-.12 2.361-.336a.72.72 0 0 1 .598.082l1.584.926a.3.3 0 0 0 .14.047c.134 0 .24-.111.24-.247c0-.06-.023-.12-.038-.177l-.327-1.233a.6.6 0 0 1-.023-.156a.49.49 0 0 1 .201-.398C23.024 18.48 24 16.82 24 14.98c0-3.21-2.931-5.837-6.656-6.088V8.89c-.135-.01-.27-.027-.407-.03zm-2.53 3.274c.535 0 .969.44.969.982a.976.976 0 0 1-.969.983a.976.976 0 0 1-.969-.983c0-.542.434-.982.97-.982zm4.844 0c.535 0 .969.44.969.982a.976.976 0 0 1-.969.983a.976.976 0 0 1-.969-.983c0-.542.434-.982.969-.982"/></g></svg>`,
-    dingtalk: `<svg viewBox="0 0 48 48" aria-hidden="true"><rect width="48" height="48" rx="13" fill="#1E9BFF"/><g fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m27.36 28.8l-1.58 5.64h4.68l-2.7 8.84l9.87-12.5h-4.7l5.86-10.07a3.44 3.44 0 0 0-1.68-4.91l-27-11a1 1 0 0 0-1.38.89c-.16 5.73 3 7.94 4.07 8.33s13.51 5 13.51 5l-14.51-3.2a.5.5 0 0 0-.59.64c.63 2 2.54 6.89 6 7l9.12.29l-9.55 1.4a.5.5 0 0 0-.37.74c.89 1.54 3.43 5.11 7.24 4.11Z"/></g></svg>`,
-    feishu: `<svg viewBox="0 0 48 48" aria-hidden="true"><rect width="48" height="48" rx="13" fill="#3370FF"/><g fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20.12 28.112c3.334-2.18 6.279-4.534 9.221-7.697c3.538-3.802 10.864-3.89 14.159-1.688c-3.386 3.143-2.997 7.08-7.319 11.119C29.47 36.118 11.164 24.712 4.5 17.303v17.043c4.117 4.107 11.46 6.126 18.383 4.537c5.687-1.306 12.034-5.238 15.618-11.771"/><path d="M33.785 17.818c-.914-3.107-2.318-6.53-5.163-9.243H10.324c6.318 4.154 11.51 10.398 14.352 16.127"/></g></svg>`,
-    wecom: `<svg viewBox="0 0 48 48" aria-hidden="true"><rect width="48" height="48" rx="13" fill="#0F6FDE"/><g fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M34.445 19.721c-.815-6.302-7.03-11.07-14.43-11.071c-8.017 0-14.517 5.57-14.517 12.442v.002c.005 3.548 1.778 6.926 4.872 9.284l-.78 5.359l5.842-2.865c1.476.43 3.024.655 4.584.664c1.267 0 2.53-.143 3.754-.424"/><path d="M33.277 26.91c-.249-.057-.492-.276-.71-.494a2.231 2.231 0 1 1 3.156-3.155c.217.217.436.46.494.709c.07.297.072.611.151.913c.366 1.391 1.29 2.687 1.914 3.309c.336.334.395.736.174.957s-.624.163-.958-.173c-.621-.625-1.917-1.548-3.308-1.914c-.302-.08-.616-.082-.913-.151m-1.233 11.076c.058.249.277.492.494.71a2.231 2.231 0 1 0 3.155-3.156c-.217-.217-.46-.436-.709-.494c-.297-.07-.61-.072-.913-.151c-1.39-.367-2.687-1.29-3.308-1.914c-.334-.336-.736-.395-.958-.174c-.22.222-.162.624.174.958c.625.621 1.547 1.917 1.914 3.308c.08.302.081.616.15.913Zm6.154-7.862c.058-.249.277-.492.495-.71a2.231 2.231 0 1 1 3.155 3.156c-.217.217-.46.436-.709.494c-.297.07-.611.072-.913.152c-1.391.366-2.687 1.289-3.308 1.913c-.334.336-.737.395-.958.174s-.162-.624.174-.958c.624-.62 1.547-1.917 1.913-3.308c.08-.302.082-.616.152-.913Zm-11.076-1.233c-.249.058-.492.277-.71.495a2.231 2.231 0 1 0 3.156 3.155c.217-.218.436-.46.494-.71c.07-.297.072-.61.151-.912c.367-1.392 1.29-2.688 1.914-3.309c.336-.334.395-.736.174-.958c-.221-.22-.624-.162-.958.174c-.62.625-1.917 1.547-3.308 1.914c-.302.08-.616.081-.913.15"/></g></svg>`,
+  /** 渠道图标：用 iconfont 导出的官方 logo，放在 renderer/assets/icons 下，离线可用 */
+  const CHANNEL_LOGOS = {
+    wechat: 'assets/icons/wechat.svg',
+    dingtalk: 'assets/icons/dingtalk.svg',
+    feishu: 'assets/icons/feishu.svg',
+    wecom: 'assets/icons/wecom.svg',
   };
 
   const CHANNEL_DEFS = [
@@ -392,24 +392,29 @@
     return !!node.enabled;
   }
 
-  /** 取消连接：清空凭证即可，渠道本身不关（关了会触发插件注销渠道） */
+  /**
+   * 取消连接 = 删掉整个 channels.<id>（凭证寄存到 channels-parked.json）。
+   * 不能写空字符串：配置校验要求 clientId/clientSecret 非空，写空会让热重载失败、
+   * 旧的长连接残留，表现为「界面说未绑定，实际还在收发」。
+   * 删 key 后网关监听文件变化自己重载，不用重启进程。
+   */
   function disconnectChannel(def) {
     showUnbindConfirm(async () => {
-      const node = (cfgCache.channels || {})[def.id] || {};
-      const fields = ['clientId', 'clientSecret', 'appId', 'appSecret'].filter((k) => node[k] !== undefined);
-      const patch = { channels: { [def.id]: {} } };
-      fields.forEach((k) => { patch.channels[def.id][k] = ''; });
-
-      // 先本地生效：config.patch 要好几秒，不能让人点完等在那儿
-      commitCfgCache(patch);
+      // 先让界面立刻反应，别等 IPC 回来
+      if (cfgCache.channels) delete cfgCache.channels[def.id];
+      commitCfgCache({});
       renderChannelCards();
-      toast('已解绑');
 
-      patchConfig(patch, '解绑 ' + def.name).catch((e) => {
+      try {
+        const r = await ipcRenderer.invoke('channel-disconnect', { channelId: def.id, name: def.name });
+        if (!r || r.ok !== true) throw new Error((r && r.error) || '断开失败');
+        toast('已解绑，连接已断开');
+        // 通道重启需要一两秒，稍后再读一次状态
+        setTimeout(() => { loadChannels().catch(() => {}); }, 1800);
+      } catch (e) {
         toast('解绑失败：' + (e.message || '未知错误'));
-        // 失败回滚显示：重新读一次文件
         loadConfigSnapshot(true).then(() => renderChannelCards()).catch(() => {});
-      });
+      }
     });
   }
 
@@ -512,7 +517,14 @@
 
       const ico = document.createElement('span');
       ico.className = 'sc-card__ico';
-      ico.innerHTML = CHANNEL_ICONS[def.icon] || '';
+      const logo = CHANNEL_LOGOS[def.icon];
+      if (logo) {
+        const img = document.createElement('img');
+        img.className = 'sc-card__logo';
+        img.src = logo;
+        img.alt = '';
+        ico.appendChild(img);
+      }
       hd.appendChild(ico);
 
       const title = document.createElement('span');
@@ -553,7 +565,9 @@
                 st = null;
               }
               if (st && st.ok && !st.installed) {
-                installFeishuPluginWithUi();
+                // 插件不随客户端分发，统一到「插件」页装，避免这里静默下载
+                toast('飞书插件还没安装，正在打开「插件」页…');
+                ipcRenderer.invoke('open-main-view', 'plugins').catch(() => {});
                 return;
               }
             }

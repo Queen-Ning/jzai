@@ -286,7 +286,8 @@ body.dark #side {
     .sidebar-brand { padding: 8px 6px 10px !important;
       align-items: center !important;
       gap: 10px !important; }
-#side .sidebar-brand__logo { width: 26px !important; height: 26px !important; border-radius: 7px; }
+#side .sidebar-brand__logo { width: 26px !important; height: 26px !important; border-radius: 7px;
+      object-fit: contain; flex: none; }
 #side .sidebar-brand__title { font-size: 14px !important;
       font-weight: 600 !important;
       color: #1A1D26 !important;

@@ -80,21 +80,14 @@
   });
 
   /* ==================== 字体大小 ==================== */
-  const FONT_LABEL = { 1: '小', 2: '偏小', 3: '默认', 4: '偏大', 5: '大' };
   const FONT_ZOOM = { 1: 0.9, 2: 0.95, 3: 1, 4: 1.06, 5: 1.12 };
 
   function applyFont(size) {
     const v = Number(size) || 3;
     store.set('font', v);
-    const range = $('#fontRange');
-    if (range) range.value = String(v);
-    const label = $('#fontVal');
-    if (label) label.textContent = FONT_LABEL[v] || '默认';
     const zoom = FONT_ZOOM[v] || 1;
     const views = $('#viewsLayer');
     if (views) views.style.zoom = zoom;
-    const inner = $('.spane .inner');
-    if (inner) inner.style.zoom = zoom;
     // 侧栏用 font-size 档位而不是 zoom：zoom 会改变宽度参与 flex 计算，布局会错位
     document.body.dataset.font = String(v);
   }
@@ -151,7 +144,6 @@
   }
 
   /* ==================== 视图切换 ==================== */
-  const VIEW_TITLE = { overview: '概览', skills: '技能' };
   let currentView = 'overview';
 
   const fmtTime = (ts) => {
@@ -206,10 +198,22 @@
             name: sk.name || '未命名技能',
             desc: sk.description || '',
             scope: sk.scope || 'global',
+            tag: (sk.scope === 'user' ? '个人技能' : '平台技能'),
             ok: sk.installed !== false
           })),
           empty: '这个员工还没有安装技能，可以在荐智平台的 AI 员工配置里添加'
         };
+      }
+    },
+    plugins: {
+      title: '插件',
+      sub: '按需下载安装，不用就不占空间',
+      async load() {
+        const r = await ipcRenderer.invoke('connectors:list').catch((e) => ({ ok: false, error: e.message }));
+        if (!r || !r.ok) {
+          return { kind: 'connectors', items: [], error: (r && r.error) || '读取失败' };
+        }
+        return { kind: 'connectors', items: r.items || [] };
       }
     },
     sessions: {
@@ -346,30 +350,6 @@
         };
       }
     },
-    plugins: {
-      title: '插件',
-      sub: '随客户端分发的扩展',
-      async load() {
-        const cfg = await gwRequestRetry('config.get', {});
-        let entries = {};
-        try {
-          const raw = JSON.parse((cfg && cfg.raw) || '{}');
-          entries = (raw.plugins && raw.plugins.entries) || {};
-        } catch (e) {
-          entries = {};
-        }
-        const list = Object.entries(entries);
-        return {
-          stats: [['插件数', String(list.length)]],
-          rows: list.map(([id, val]) => ({
-            name: id,
-            meta: (val && (val.version || val.path)) || '内置扩展',
-            pill: val && val.enabled === false ? { text: '已停用' } : { ok: true, text: '已启用' }
-          })),
-          empty: '没有已安装的插件'
-        };
-      }
-    },
     activity: {
       title: '活动',
       sub: '最近的运行事件',
@@ -445,22 +425,6 @@
   }
 
   /** 定时任务的会话 key 就是 agent:main:cron:<jobId>，直接拼最准 */
-  async function findCronSession(job) {
-    if (!job || !job.id) return '';
-    const exact = 'agent:main:cron:' + job.id;
-    try {
-      const r = await gwRequestRetry('sessions.list', { limit: 40 }, 1);
-      const list = (r && r.sessions) || [];
-      if (list.some((x) => x && x.key === exact)) return exact;
-      // 会话可能还没进列表：只要它不是已归档的，也直接返回，让控制台自己接
-      const other = list.filter((x) => x && /^agent:main:cron:/.test(x.key || '') && x.archived !== true);
-      const hit = other.find((x) => x.key === exact);
-      if (hit) return exact;
-      return '';
-    } catch (e) {
-      return '';
-    }
-  }
 
   /** 定时任务列表：全部 / 进行中 / 已暂停 */
   function renderCronPage(list, data) {
@@ -497,14 +461,18 @@
 
     const card = (job) => {
       const on = job.enabled !== false;
+      // 手动创建的任务把提示词放在 payload.message，描述区直接预览它
+      const rawDesc = job.description || job.instruction || job.task
+        || (job.payload && (job.payload.message || job.payload.text)) || '';
+      const desc = String(rawDesc).replace(/\s+/g, ' ').trim().slice(0, 96);
       return `
-        <div class="cron-card${on ? '' : ' is-off'}" data-job="${escapeHtml(String(job.id || ''))}">
-          <div class="cron-card__hd">
+        <div class="cron-card${on ? '' : ' is-off'}" data-job="${escapeHtml(String(job.id || ''))}" style="position:relative">
+          <div class="cron-card__hd" style="display:block;padding-bottom:14px">
             <div class="cron-card__txt">
-              <div class="cron-card__nm">${escapeHtml(job.name || job.displayName || '未命名任务')}</div>
-              <div class="cron-card__desc">${escapeHtml(String(job.description || job.instruction || job.task || '').slice(0, 80))}</div>
+              <div class="cron-card__nm" style="padding-right:146px">${escapeHtml(job.name || job.displayName || '未命名任务')}</div>
+              ${desc ? `<div class="cron-card__desc" style="margin-top:6px;line-height:21px;max-height:42px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden">${escapeHtml(desc)}</div>` : ''}
             </div>
-            <div class="cron-card__right">
+            <div class="cron-card__right" style="position:absolute;top:13px;right:18px;display:flex;align-items:center;gap:6px">
               <button type="button" class="cron-ico" data-act="run" title="立即运行" aria-label="立即运行">
                 <svg viewBox="0 0 24 24" fill="currentColor" stroke="none"><path d="M8 5.5v13l11-6.5z"/></svg>
               </button>
@@ -517,7 +485,7 @@
               <button type="button" class="switch${on ? ' on' : ''}" data-toggle="${escapeHtml(String(job.id || ''))}" aria-label="启用或暂停"></button>
             </div>
           </div>
-          <div class="cron-card__ft">
+          <div class="cron-card__ft" style="display:flex;justify-content:space-between;margin-top:auto;padding:10px 0;border-top:1px solid var(--line)">
             <span class="cron-card__plan">⏱ ${escapeHtml(cronPlanText(job))}</span>
             <span class="cron-card__next">${escapeHtml(cronNextText(job) + cronExpiryText(job))}</span>
           </div>
@@ -781,7 +749,13 @@
     });
     menu.querySelector('[data-m="del"]').addEventListener('click', async () => {
       closeCronMenu();
-      if (!window.confirm('删除定时任务「' + (job.name || '未命名') + '」？')) return;
+      const yes = await confirmDialog({
+        title: '删除定时任务',
+        message: '删除「' + (job.name || '未命名') + '」？删除后无法恢复，重新建一个要重新填提示词。',
+        okText: '删除',
+        danger: true
+      });
+      if (!yes) return;
       try {
         await gwRequestRetry('cron.remove', { jobId: job.id }, 1);
         toast('已删除');
@@ -1084,7 +1058,159 @@
     setTimeout(() => { try { mask.querySelector('#ceName').focus(); } catch (e) { /* ignore */ } }, 60);
   }
 
-  /** 技能详情：卡片点开后的只读弹层 */  /** 技能详情：卡片点开后的只读弹层 */
+  /** 插件卡片的两个图标：升级箭头、垃圾桶 */
+  const PG_UP_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V6"/><path d="m6 12 6-6 6 6"/></svg>';
+  const PG_TRASH_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16"/><path d="M9 7V5h6v2"/><path d="M6 7l1 12h10l1-12"/></svg>';
+
+  /** 把 CLI 的英文输出换成人能看懂的一句话，太长的截断 */
+  function fmtProgress(line) {
+    const t = String(line || '').trim();
+    if (!t) return '';
+    if (/^Resolving/i.test(t)) return '正在解析版本…';
+    if (/^Resolved/i.test(t)) return '已选定兼容版本，开始安装…';
+    if (/^Installing/i.test(t)) return '正在下载插件与依赖…';
+    if (/^Linked peerDependency/i.test(t)) return '正在链接 openclaw 运行时…';
+    if (/^Installed plugin/i.test(t)) return '安装完成，正在重启网关…';
+    if (/^Uninstalling/i.test(t)) return '正在卸载插件…';
+    if (/^Removed/i.test(t)) return '已清理插件文件…';
+    if (/^Restart the gateway/i.test(t)) return '等待网关重启…';
+    return t.length > 80 ? t.slice(0, 78) + '…' : t;
+  }
+
+  /** 插件页：一卡一个插件。未装给「安装」，已装给「卸载」，装/卸过程中滚动显示日志 */
+  function renderPluginPage(list, data) {
+    if (!list) return;
+
+    // 右上角「刷新」：清掉 10 分钟版本缓存重新查一次，装完新版本也能立刻看到
+    const acts = $('#pageActs');
+    if (acts) {
+      acts.innerHTML = '<button type="button" class="sbtn" id="pgRefresh">刷新</button>';
+      const btn = acts.querySelector('#pgRefresh');
+      if (btn) {
+        btn.addEventListener('click', async () => {
+          btn.disabled = true;
+          btn.textContent = '刷新中…';
+          try {
+            await ipcRenderer.invoke('connectors:refresh').catch(() => null);
+          } finally {
+            btn.disabled = false;
+            btn.textContent = '刷新';
+          }
+          await loadPage('plugins', PAGE_DEFS.plugins);
+        });
+      }
+    }
+
+    const items = data.items || [];
+    if (!items.length) {
+      list.innerHTML = '<div class="empty">' + escapeHtml(data.error || '暂时没有可安装的插件') + '</div>';
+      return;
+    }
+
+    const paint = () => {
+      list.innerHTML = '<div class="pg-grid">' + items.map((it, i) => {
+        const act = it.busy
+          ? '<span class="pg-card__pill">' + escapeHtml(it.busyText || '处理中…') + '</span>'
+          : it.installed
+            ? (it.hasUpdate ? '<button type="button" class="sbtn solid pg-update" data-install="' + escapeHtml(it.id) + '">更新</button>' : '')
+              + '<button type="button" class="pg-ico" data-uninstall="' + escapeHtml(it.id) + '" title="卸载" aria-label="卸载">' + PG_TRASH_ICON + '</button>'
+            : '<button type="button" class="sbtn solid pg-install" data-install="' + escapeHtml(it.id) + '">安装</button>';
+        return `
+          <div class="pg-card${it.installed ? ' is-on' : ''}" data-idx="${i}">
+            <div class="pg-card__hd">
+              ${it.icon
+                ? `<span class="pg-card__ico pg-card__ico--img"><img src="assets/icons/${escapeHtml(it.icon)}.svg" alt=""></span>`
+                : `<span class="pg-card__ico">${escapeHtml(String(it.name || '插').slice(0, 1))}</span>`}
+              <div class="pg-card__txt">
+                <div class="pg-card__nm">${escapeHtml(it.name || '未命名')}</div>
+                <div class="pg-card__meta">${it.installed && it.version ? 'v' + escapeHtml(it.version) : ''}${it.installed && it.hasUpdate
+                  ? '<span class="pg-card__new" title="可升级到 v' + escapeHtml(it.latest) + '">' + PG_UP_ICON + 'v' + escapeHtml(it.latest) + '</span>'
+                  : ''}</div>
+              </div>
+              <div class="pg-card__act">${act}</div>
+            </div>
+            <p class="pg-card__desc">${escapeHtml(it.desc || '')}</p>
+            ${it.note ? '<div class="pg-card__note">' + escapeHtml(it.note) + '</div>' : ''}
+            ${it.busy ? '<div class="pg-progress"><span></span></div><div class="pg-card__log">' + escapeHtml(it.progress || '准备中…') + '</div>' : ''}
+          </div>`;
+      }).join('') + '</div>';
+
+      list.querySelectorAll('[data-install]').forEach((btn) => {
+        btn.addEventListener('click', () => run('install', btn.dataset.install));
+      });
+      list.querySelectorAll('[data-uninstall]').forEach((btn) => {
+        btn.addEventListener('click', () => run('uninstall', btn.dataset.uninstall));
+      });
+    };
+
+    const run = async (action, id) => {
+      const it = items.find((x) => x.id === id);
+      if (!it || it.busy) return;
+      if (action === 'uninstall') {
+        const yes = await confirmDialog({
+          title: '卸载插件',
+          message: '卸载「' + it.name + '」？装回来要重新下载，大约 2-3 分钟。',
+          okText: '卸载',
+          danger: true
+        });
+        if (!yes) return;
+      }
+
+      const wasUpdate = action === 'install' && !!it.installed;
+      it.busy = true;
+      it.busyText = action === 'install' ? (wasUpdate ? '更新中…' : '安装中…') : '卸载中…';
+      it.progress = action === 'install' ? '正在连接 npm…' : '正在卸载…';
+      paint();
+
+      const onProg = (_ev, payload) => {
+        if (!payload || payload.id !== id) return;
+        it.progress = fmtProgress(payload.line);
+        const el = list.querySelector('.pg-card[data-idx="' + items.indexOf(it) + '"] .pg-card__log');
+        if (el) el.textContent = payload.line;
+      };
+      if (ipcRenderer.on) ipcRenderer.on('connector:progress', onProg);
+
+      try {
+        const r = await ipcRenderer.invoke(action === 'install' ? 'connectors:install' : 'connectors:uninstall', id);
+        if (r && r.ok) {
+          it.installed = action === 'install';
+          it.version = action === 'install' ? (r.version || '') : '';
+          it.hasUpdate = false;
+          it.latest = '';
+          const doneWord = action === 'install'
+            ? (wasUpdate ? '已更新到 v' + (r.version || '') : '安装完成' + (r.version ? '（v' + r.version + '）' : ''))
+            : '已卸载';
+          toast('「' + it.name + '」' + doneWord);
+          paint();
+          const yes = await confirmDialog({
+            title: action === 'install' ? (wasUpdate ? '更新完成' : '安装完成') : '卸载完成',
+            message: '「' + it.name + '」' + doneWord + '。\n需要重启网关才会生效，现在重启吗？重启大约 1 分钟，期间对话会短暂中断。',
+            okText: '立即重启',
+          });
+          if (yes) {
+            toast('正在重启网关…');
+            ipcRenderer.invoke('restart-gateway').catch(() => {});
+          } else {
+            toast('已跳过，可稍后在「连接与网关」里重启');
+          }
+        } else {
+          toast((action === 'install' ? '安装失败：' : '卸载失败：') + ((r && r.error) || '未知错误'));
+        }
+      } catch (e) {
+        toast((action === 'install' ? '安装失败：' : '卸载失败：') + (e.message || '未知错误'));
+      } finally {
+        if (ipcRenderer.removeListener) ipcRenderer.removeListener('connector:progress', onProg);
+        it.busy = false;
+        it.busyText = '';
+        it.progress = '';
+        paint();
+      }
+    };
+
+    paint();
+  }
+
+  /** 技能详情：卡片点开后的只读弹层 */
   function showSkillDetail(card) {
     let mask = $('#skDetail');
     if (!mask) {
@@ -1093,7 +1219,7 @@
       mask.className = 'sk-detail';
       mask.innerHTML = `
         <div class="sk-detail__box" role="dialog" aria-modal="true" aria-label="技能详情">
-          <button type="button" class="sk-detail__x" aria-label="关闭">×</button>
+          <button class="sk-detail__x" aria-label="关闭">×</button>
           <div class="sk-detail__hd">
             <span class="sk-detail__ico" id="skDIco"></span>
             <div>
@@ -1102,19 +1228,32 @@
             </div>
           </div>
           <p class="sk-detail__desc" id="skDDesc"></p>
+          <div class="sk-detail__info" id="skDInfo"></div>
         </div>`;
       document.body.appendChild(mask);
-      mask.addEventListener('click', (e) => { if (e.target === mask) mask.classList.remove('show'); });
-      mask.querySelector('.sk-detail__x').addEventListener('click', () => mask.classList.remove('show'));
-      document.addEventListener('keydown', (e) => {
-        if (e.key === 'Escape') mask.classList.remove('show');
-      });
+      const close = () => mask.classList.remove('show');
+      mask.addEventListener('click', (e) => { if (e.target === mask) close(); });
+      mask.querySelector('.sk-detail__x').addEventListener('click', close);
+      document.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
     }
+
+    const ok = card.ok !== false;
     mask.querySelector('#skDIco').textContent = String(card.name || '技').slice(0, 1);
     mask.querySelector('#skDNm').textContent = card.name || '未命名技能';
     mask.querySelector('#skDMeta').textContent =
-      (card.scope === 'user' ? '个人技能' : '平台技能') + ' · ' + (card.ok ? '可用' : '平台里缺少这个技能');
+      (card.scope === 'user' ? '个人技能' : '平台技能') + ' · ' + (ok ? '可用' : '本地缺少这个技能');
     mask.querySelector('#skDDesc').textContent = card.desc || '暂无描述';
+
+    // 补充字段：来源 / 状态 / 标识
+    const rows = [
+      ['来源', card.scope === 'user' ? '个人技能' : '平台技能'],
+      ['状态', ok ? '可用' : '缺失'],
+      ['名称', card.name || '—'],
+    ];
+    mask.querySelector('#skDInfo').innerHTML = rows
+      .map(([k, v]) => '<div class="sk-detail__row"><span class="k">' + escapeHtml(k) + '</span><span class="v">' + escapeHtml(v) + '</span></div>')
+      .join('');
+
     mask.classList.add('show');
   }
 
@@ -1139,6 +1278,12 @@
       return;
     }
 
+    // 插件：卡片 + 安装按钮
+    if (data.kind === 'connectors') {
+      renderPluginPage(list, data);
+      return;
+    }
+
     // 卡片型页面（如技能）：不走表格，直接渲染卡片网格
     if (Array.isArray(data.cards)) {
       if (!list) return;
@@ -1146,16 +1291,19 @@
         list.innerHTML = `<div class="empty">${escapeHtml(data.empty || '暂无内容')}</div>`;
         return;
       }
+      // 布局用内联样式写死：样式表在个别机器上会因为 index.html 缓存而停留在旧版本，
+      // 内联样式跟着 JS 走，不受那份缓存影响
       list.innerHTML = `<div class="sk-grid">${data.cards.map((c, i) => `
-        <button type="button" class="sk-card" data-idx="${i}">
-          <div class="sk-card__hd">
+        <button type="button" class="sk-card" data-idx="${i}" style="align-items:stretch">
+          <div class="sk-card__hd" style="display:flex;align-items:center;gap:10px;min-height:34px">
             <span class="sk-card__ico">${escapeHtml(String(c.name || '技').slice(0, 1))}</span>
-            <span class="sk-card__nm">${escapeHtml(c.name || '未命名技能')}</span>
+            <span class="sk-card__nm" style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escapeHtml(c.name || '未命名技能')}</span>
+            ${c.tag ? `<span class="sk-card__tag" style="flex:none;margin-left:auto;white-space:nowrap">${escapeHtml(c.tag)}</span>` : ''}
           </div>
-          <p class="sk-card__desc">${escapeHtml(c.desc || '暂无描述')}</p>
-          <div class="sk-card__ft">
+          <p class="sk-card__desc" style="margin:0;flex:none;max-height:63px;line-height:21px;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden">${escapeHtml(c.desc || '暂无描述')}</p>
+          <div class="sk-card__ft" style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:auto">
             <span class="pill${c.ok ? ' ok' : ''}"><span class="d"></span>${c.ok ? '可用' : '缺失'}</span>
-            <span class="sk-card__more">查看详情</span>
+            <span class="sk-card__more" style="flex:none">查看详情</span>
           </div>
         </button>`).join('')}</div>`;
       list.querySelectorAll('.sk-card').forEach((el) => {
@@ -1243,8 +1391,6 @@
     const def = PAGE_DEFS[name];
     const targetId = def ? 'view-page' : 'view-' + name;
     $$('.view').forEach((v) => v.classList.toggle('on', v.id === targetId));
-    const crumb = $('#crumb');
-    if (crumb) crumb.textContent = def ? def.title : (VIEW_TITLE[name] || '概览');
     $$('[data-view]').forEach((b) => b.classList.toggle('on', b.dataset.view === name));
     if (name === 'overview') loadRuntimeStats();
     if (def) await loadPage(name, def);
@@ -1255,9 +1401,14 @@
     if (layer) layer.classList.remove('show');
     // 从菜单页回到对话，把之前那个会话重新点亮
     if (activeSessionKey) markSideActive(activeSessionKey);
-    const crumb = $('#crumb');
-    if (crumb) crumb.textContent = title || '对话';
     $$('[data-view]').forEach((b) => b.classList.remove('on'));
+  }
+
+  /** 只开关底部日志面板，不切换当前页面（点日志不该跳回对话） */
+  function toggleLogPanel() {
+    const el = document.getElementById('logToggle');
+    if (el) el.click();
+    else toast('日志面板不可用');
   }
 
   /** 代理点击 renderer.js 绑定的隐藏入口，保证业务逻辑只有一份 */
@@ -1272,16 +1423,6 @@
   }
 
   /* ==================== 设置中心 ==================== */
-  /* ------------------------------------------------------------
-     以下设置面板逻辑已迁移到独立窗口（renderer/settings-window.js）。
-     这里保留是为了兜住历史调用点（元素已移除，全部判空跳过，不会生效）。
-     新增设置项请改 settings.html + settings-window.js，不要在这里加。
-  ------------------------------------------------------------ */
-  const SETTINGS_TITLES = {
-    general: '通用', channels: '渠道', agent: 'AI 员工', gateway: '连接与网关',
-    appearance: '外观', menu: '侧栏菜单', logs: '日志', account: '账号', about: '关于'
-  };
-
   /** 设置是独立窗口，主窗口只负责把它叫起来（单例复用） */
   function openSettings(panel) {
     ipcRenderer.invoke('open-settings-window', { panel: panel || 'general' })
@@ -1292,18 +1433,7 @@
   }
 
   /** 兼容旧调用：独立窗口里由窗口自己关闭 */
-  function closeSettings() {
-    /* 主窗口不再维护设置弹窗，保留空实现避免调用点报错 */
-  }
 
-  function selectPanel(name) {
-    const key = SETTINGS_TITLES[name] ? name : 'general';
-    $$('#scNav .n').forEach((b) => b.classList.toggle('on', b.dataset.panel === key));
-    $$('.sc-pane').forEach((p) => p.classList.toggle('on', p.id === 'sc-' + key));
-    text('scTitle', SETTINGS_TITLES[key]);
-    const pane = $('.sc-panes');
-    if (pane) pane.scrollTop = 0;
-  }
 
   function menuOrdered() {
     const saved = store.get('menuOrder', null);
@@ -1340,96 +1470,6 @@
     return saved && typeof saved === 'object' ? saved : {};
   }
 
-  async function refreshSettings() {
-    // 开关
-    $$('#settingsMask [data-pref]').forEach((el) => {
-      const key = el.dataset.pref;
-      // 「启动时展开侧栏」默认开，不能按 undefined 当关处理
-      const on = key === 'sideOpenOnLaunch'
-        ? store.get('sideOpenOnLaunch', true) !== false
-        : !!currentPrefs[key];
-      el.classList.toggle('on', on);
-    });
-    const proxy = $('#setProxy');
-    if (proxy) proxy.value = currentPrefs.proxyUrl || '';
-
-    const host = $('#setMenuList');
-    if (host) {
-      const vis = menuVisible();
-      const items = menuOrdered();
-      host.innerHTML = items.map((m, i) => `
-        <div class="srow" data-key="${m.key}">
-          <div class="txt"><div class="lab">${m.name}</div></div>
-          <div class="ord">
-            <button data-move="-1" ${i === 0 ? 'disabled' : ''} title="上移">↑</button>
-            <button data-move="1" ${i === items.length - 1 ? 'disabled' : ''} title="下移">↓</button>
-          </div>
-          <button class="switch${vis[m.key] === false ? '' : ' on'}" data-menu-visible="${m.key}"></button>
-        </div>`).join('');
-  
-    // 主题与字号
-    $$('#segTheme button').forEach((b) => b.classList.toggle('on', b.dataset.theme === themeMode));
-    $$('#segFont button').forEach((b) => b.classList.toggle('on', Number(b.dataset.font) === Number(store.get('font', 3))));
-
-    // 渠道
-    const w = channelState.wechat;
-    const d = channelState.ding;
-    text('setWechatHint', w === null ? '读取中…' : w ? '已绑定，可在微信里下发指令' : '未绑定，扫码后可使用微信助理');
-    text('setDingHint', d === null ? '读取中…' : d ? '已绑定，群聊可直接 @AI 员工' : '未绑定，配置机器人后使用');
-    const applyPill = (el, bound, text) => {
-      if (!el) return;
-      el.style.display = bound ? '' : 'none';
-      if (bound) pill(el, true, text);
-    };
-    applyPill($('#setWechatPill'), w === true, '已绑定');
-    applyPill($('#setDingPill'), d === true, '已绑定');
-    const wb = $('#setWechatBtn');
-    if (wb) wb.textContent = w ? '管理' : '绑定';
-    const db = $('#setDingBtn');
-    if (db) db.textContent = d ? '管理' : '绑定';
-
-    // 账号
-    const st = cachedState || {};
-    const activated = st.needEnroll === false;
-    text('setAuthHint', st.serverReachable ? '已与平台通信' : '平台暂不可达');
-    pill($('#setAuthPill'), activated, activated ? '已授权' : '未授权');
-    text('setAccName', ($('#userName') && $('#userName').textContent) || 'AI 员工');
-    text('setAgentName', ($('#userName') && $('#userName').textContent) || 'AI 员工');
-
-    // 网关与运行时
-    text('setGatewayUrl', currentMainUrl() || '—');
-    text('setAboutUrl', currentMainUrl() || '—');
-    const status = $('#statusText') ? $('#statusText').textContent : '未知';
-    pill($('#setGatewayPill'), status === '运行中', status);
-
-    // 配置类信息
-    try {
-      const cfg = await gwRequestRetry('config.get', {}, 2);
-      const raw = JSON.parse((cfg && cfg.raw) || '{}');
-      const ws = (raw.agents && raw.agents.defaults && raw.agents.defaults.workspace) || '';
-      text('setWorkDir', ws || '—');
-      const model = (raw.agents && raw.agents.defaults && raw.agents.defaults.model) || '';
-      text('setAgentModel', (typeof model === 'string' ? model : model.primary) || '—');
-      const mcp = Object.keys((raw.mcp && raw.mcp.servers) || {}).length;
-      text('setMcp', mcp ? mcp + ' 个服务' : '未配置');
-    } catch (e) { /* 网关未就绪 */ }
-
-    try {
-      const ag = await gwRequestRetry('agents.list', {}, 1);
-      const a = ag && ag.agents && ag.agents[0];
-      if (a && a.model && a.model.primary) text('setAgentModel', a.model.primary);
-    } catch (e) { /* ignore */ }
-
-    try {
-      const ver = await ipcRenderer.invoke('runtime-version');
-      text('setAboutVer', ver && ver.ok && ver.version ? 'v' + ver.version : '—');
-    } catch (e) {
-      text('setAboutVer', '—');
-    }
-
-    // 侧栏菜单
-  }
-  }
 
 
   function renderMoreMenu() {
@@ -1499,13 +1539,41 @@
     }
   }
 
+  /* ==================== 运行耗时采样 ====================
+     每次网关 RPC 记一次往返毫秒，环形保留 40 条并落 localStorage。
+     概览页的耗时曲线直接画这批样本，重载后不会从空白开始。
+  ====================================================== */
+  const RTT_KEY = 'cw.rtt';
+  const RTT_MAX = 40;
+  let rttSamples = (() => {
+    try {
+      const raw = JSON.parse(localStorage.getItem(RTT_KEY) || '[]');
+      if (!Array.isArray(raw)) return [];
+      return raw.filter((x) => x && Number(x.ms) >= 0).slice(-RTT_MAX);
+    } catch (e) {
+      return [];
+    }
+  })();
+
+  function pushRtt(ms) {
+    rttSamples.push({ t: Date.now(), ms: Math.max(0, Math.round(ms)) });
+    if (rttSamples.length > RTT_MAX) rttSamples = rttSamples.slice(-RTT_MAX);
+    try {
+      localStorage.setItem(RTT_KEY, JSON.stringify(rttSamples));
+    } catch (e) { /* 配额满时忽略，曲线照常工作 */ }
+  }
+
   async function gwRequest(method, params) {
+    const t0 = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
     const res = await ipcRenderer.invoke('gw-rpc', { method, params: params || {} });
     if (!res || res.ok !== true) {
       const err = new Error((res && res.error) || '网关未响应');
       err.retryable = !!(res && res.retryable);
+      // 失败请求不计入曲线，否则一次超时会把整条线拉爆
       throw err;
     }
+    const t1 = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+    pushRtt(t1 - t0);
     return res.payload;
   }
 
@@ -1615,19 +1683,6 @@
   let runtimeReady = false;
   let currentPrefs = {};
 
-  function relTime(ts) {
-    if (!ts) return '';
-    const d = new Date(Number(ts));
-    if (Number.isNaN(d.getTime())) return '';
-    const now = new Date();
-    const sameDay = d.toDateString() === now.toDateString();
-    const pad = (n) => String(n).padStart(2, '0');
-    if (sameDay) return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
-    const y = new Date(now.getTime() - 86400000);
-    if (d.toDateString() === y.toDateString()) return '昨天';
-    if (d.getFullYear() === now.getFullYear()) return `${d.getMonth() + 1}-${pad(d.getDate())}`;
-    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-  }
 
   /** 来自 transcript 首条用户消息的标题，主界面比网关更准 */
   let sessionTitles = {};
@@ -1661,10 +1716,7 @@
 
   async function loadRuntimeStats() {
     try {
-      const [st, ag] = await Promise.all([
-        gwRequestRetry('status', {}, 2),
-        gwRequestRetry('agents.list', {}, 2).catch(() => null)
-      ]);
+      const st = await gwRequestRetry('status', {}, 2);
       if (!st) return;
       // 网关 status 不带运行时版本，直接问主进程读内置 openclaw 的 package.json
       let version = st.runtimeVersion ? 'v' + st.runtimeVersion : '—';
@@ -1673,39 +1725,200 @@
         if (rv && rv.ok && rv.version) version = 'v' + rv.version;
       } catch (e) { /* 旧版主进程忽略 */ }
       text('ovVersion', version);
-      text('ovSessions', String((st.sessions && st.sessions.count) ?? '—'));
       // 用户菜单里的版本号指客户端版本，运行时版本是另一个东西
       ipcRenderer.invoke('app-version').then((av) => {
         if (av && av.ok && av.version) text('popVersion', 'v' + av.version);
       }).catch(() => {});
-      text('aboutVersionPill', version);
-      const mainKey = (ag && ag.mainKey) || 'main';
-      text('gwDefaultSession', `agent:${mainKey}:main`);
-      const agent = ag && ag.agents && ag.agents[0];
-      if (agent) {
-        text('agModel', (agent.model && agent.model.primary) || '—');
-        if (agent.workspace) text('setWorkDir', agent.workspace);
-      }
-      text('agEmbed', '由平台知识库配置');
-      const token = await gatewayToken();
-      pill($('#gwTokenState'), !!token, token ? '已配置' : '未配置');
-      const nodeVersion = (typeof process !== 'undefined' && process.versions && process.versions.node) || '';
-      text('gwInfra', nodeVersion ? `Node v${nodeVersion} · 端口 18789` : '端口 18789');
-
-      // MCP 数量按配置实际统计，不要写死「已连接」
-      try {
-        const cfg = await gwRequestRetry('config.get', {}, 2);
-        const raw = JSON.parse((cfg && cfg.raw) || '{}');
-        const count = Object.keys((raw.mcp && raw.mcp.servers) || {}).length;
-        text('gwMcp', count ? `${count} 个服务` : '未配置');
-        pill($('#gwMcpPill'), count > 0, count ? '已配置' : '未配置');
-      } catch (e) {
-        text('gwMcp', '—');
-      }
     } catch (e) {
       /* 网关未就绪时保持占位 */
     }
+    loadOverviewExtra();
   }
+
+  /* ==================== 概览 · 指标 / 耗时 / 活动 ==================== */
+  const ACT_ICONS = {
+    session: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 9 9 0 0 1-3.6-.8L3 21l1.9-5.4A8.4 8.4 0 1 1 21 11.5z"/></svg>',
+    cron: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 1.8"/></svg>'
+  };
+
+  /** 网关时间戳有毫秒、秒、ISO 三种写法，统一成毫秒 */
+  function toTs(v) {
+    if (!v) return 0;
+    if (typeof v === 'number') return v > 1e12 ? v : (v > 1e9 ? v * 1000 : 0);
+    const n = Number(v);
+    if (Number.isFinite(n) && n > 0) return n > 1e12 ? n : (n > 1e9 ? n * 1000 : 0);
+    const t = Date.parse(v);
+    return Number.isFinite(t) ? t : 0;
+  }
+
+  function runStateText(v) {
+    const s = String(v || '').toLowerCase();
+    if (!s) return '';
+    if (s === 'ok' || s === 'success' || s === 'done' || s === 'finished') return '成功';
+    if (s === 'error' || s === 'failed' || s === 'fail') return '失败';
+    if (s === 'running') return '运行中';
+    if (s === 'skipped') return '已跳过';
+    return v;
+  }
+
+  function channelLabel(s) {
+    const ch = (s && s.lastChannel) || (s && s.origin && (s.origin.channel || s.origin.provider)) || '';
+    if (!ch || ch === 'webchat') return '工作台';
+    if (ch === 'dingtalk-connector') return '钉钉';
+    if (ch === 'openclaw-weixin') return '微信';
+    return ch;
+  }
+
+  function paintPerfChart() {
+    const box = $('#ovChart');
+    if (!box) return;
+    const data = rttSamples;
+    const cnt = data.length;
+    text('ovPerfCnt', String(cnt));
+
+    if (!cnt) {
+      box.innerHTML = '<div class="ov-chart__empty">还没有采样，先对话一次</div>';
+      text('ovPerfNow', '—');
+      text('ovPerfAvg', '—');
+      text('ovPerfMax', '—');
+      pill($('#ovPerfPill'), undefined, '无数据');
+      return;
+    }
+
+    const ms = data.map((d) => d.ms);
+    const last = ms[cnt - 1];
+    const avg = Math.round(ms.reduce((n, v) => n + v, 0) / cnt);
+    const max = Math.max.apply(null, ms);
+    text('ovPerfNow', String(last));
+    text('ovPerfAvg', avg + ' ms');
+    text('ovPerfMax', max + ' ms');
+    const level = last < 600 ? '流畅' : (last < 2000 ? '偏慢' : '卡顿');
+    pill($('#ovPerfPill'), last < 600, level);
+
+    // 尺寸取容器实际宽高，宽度变化时重画，避免 SVG 被拉伸变形
+    const w = Math.max(160, Math.round(box.clientWidth || 280));
+    const h = Math.max(72, Math.round(box.clientHeight || 88));
+    const padX = 2;
+    const padY = 7;
+    // Y 轴上限取 50ms 的整数倍，且不随小波动剧烈缩放
+    const scaleMax = Math.max(100, Math.ceil((max * 1.15) / 50) * 50);
+    const xAt = (i) => (cnt === 1 ? (w - padX * 2) / 2 : padX + (i * (w - padX * 2)) / (cnt - 1));
+    const yAt = (v) => h - padY - Math.min(1, v / scaleMax) * (h - padY * 2);
+    const pts = data.map((d, i) => xAt(i).toFixed(1) + ',' + yAt(d.ms).toFixed(1));
+    const area = xAt(0).toFixed(1) + ',' + (h - padY) + ' ' + pts.join(' ')
+      + ' ' + xAt(cnt - 1).toFixed(1) + ',' + (h - padY);
+    const grid = [0.25, 0.5, 0.75].map((r) =>
+      `<line x1="0" y1="${(h * r).toFixed(1)}" x2="${w}" y2="${(h * r).toFixed(1)}" stroke="var(--line)" stroke-width="1" stroke-dasharray="3 4"/>`
+    ).join('');
+
+    box.innerHTML = `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-hidden="true">
+      <defs>
+        <linearGradient id="ovPerfGrad" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="var(--brand)" stop-opacity="0.2"/>
+          <stop offset="100%" stop-color="var(--brand)" stop-opacity="0"/>
+        </linearGradient>
+      </defs>
+      ${grid}
+      <polygon points="${area}" fill="url(#ovPerfGrad)"/>
+      <polyline points="${pts.join(' ')}" fill="none" stroke="var(--brand)" stroke-width="1.6"
+        stroke-linejoin="round" stroke-linecap="round"/>
+      <circle cx="${xAt(cnt - 1).toFixed(1)}" cy="${yAt(last).toFixed(1)}" r="2.6" fill="var(--brand)"/>
+    </svg>`;
+  }
+
+  let perfResizeTimer = 0;
+
+  async function loadOverviewExtra() {
+    // 四个来源并发取，任何一个失败只让对应格子显示 —，不拖慢整体
+    const [sess, cron, skills, plugins] = await Promise.all([
+      gwRequestRetry('sessions.list', { limit: 20 }, 1).catch(() => null),
+      gwRequestRetry('cron.list', { limit: 100 }, 1).catch(() => null),
+      ipcRenderer.invoke('fetch-cw-skills').catch(() => null),
+      ipcRenderer.invoke('connectors:list').catch(() => null)
+    ]);
+
+    const sessions = (sess && sess.sessions) || [];
+    const jobs = (cron && cron.jobs) || [];
+
+    text('kpiSessions', sess
+      ? String((sess.totalCount ?? sessions.length) || 0)
+      : '—');
+    text('kpiCron', cron ? String(jobs.filter((j) => j && j.enabled !== false).length) : '—');
+    text('kpiSkills', skills && skills.ok
+      ? String((skills.skills || []).filter((s) => s && s.installed !== false).length)
+      : '—');
+    text('kpiPlugins', plugins && plugins.ok
+      ? String((plugins.items || []).filter((i) => i && i.installed).length)
+      : '—');
+
+    paintPerfChart();
+    renderActivities(sessions, jobs);
+  }
+
+  function renderActivities(sessions, jobs) {
+    const box = $('#ovActs');
+    if (!box) return;
+    const items = [];
+
+    (sessions || []).forEach((s) => {
+      if (!s || s.archived === true) return;
+      const ts = toTs(s.updatedAt);
+      if (!ts) return;
+      items.push({
+        ts,
+        kind: 'session',
+        name: sessionLabel(s),
+        meta: channelLabel(s) + (s.hasActiveRun ? ' · 正在运行' : ''),
+        act: () => openSession(s)
+      });
+    });
+
+    (jobs || []).forEach((j) => {
+      if (!j) return;
+      const st = j.state || {};
+      const ts = toTs(st.lastRunAtMs || st.lastRunAt || j.lastRunAtMs || j.lastRunAt);
+      if (!ts) return;
+      const state = runStateText(st.lastStatus || j.lastStatus);
+      items.push({
+        ts,
+        kind: 'cron',
+        name: j.name || j.displayName || '定时任务',
+        meta: '定时任务' + (state ? ' · ' + state : ''),
+        act: () => showView('cron')
+      });
+    });
+
+    items.sort((a, b) => b.ts - a.ts);
+    const top = items.slice(0, 6);
+    if (!top.length) {
+      box.innerHTML = '<div class="empty">还没有活动记录，先去对话一次</div>';
+      return;
+    }
+
+    box.innerHTML = top.map((it) => `<div class="ov-act">
+        <div class="ov-act__ico">${ACT_ICONS[it.kind] || ''}</div>
+        <div class="ov-act__txt">
+          <div class="ov-act__nm">${escapeHtml(it.name)}</div>
+          <div class="ov-act__meta">${escapeHtml(it.meta)}</div>
+        </div>
+        <div class="ov-act__time">${escapeHtml(shortAge(it.ts))}</div>
+      </div>`).join('');
+
+    $$('#ovActs .ov-act').forEach((row, i) => {
+      row.addEventListener('click', () => {
+        const it = top[i];
+        if (it && it.act) it.act();
+      });
+    });
+  }
+
+  /* 窗口尺寸变化后曲线按新宽度重画，不做无谓的高频重排 */
+  window.addEventListener('resize', () => {
+    clearTimeout(perfResizeTimer);
+    perfResizeTimer = setTimeout(() => {
+      if (currentView === 'overview') paintPerfChart();
+    }, 180);
+  });
 
   function markRuntimeReady() {
     if (runtimeReady) return;
@@ -1799,8 +2012,9 @@
     }
 
     // 控制台没渲染该行（或点击无效）时兜底：整页加载。
-    // session 参数要带引号，控制台按 JSON 字符串解析；裸 key 会被忽略并退回欢迎页。
-    const target = `/chat?session=${encodeURIComponent('"' + key + '"')}`;
+    // 控制台解析方式：new URLSearchParams(search).get('session')?.trim()，
+    // 取到什么就用什么，不能加引号；加了引号整串对不上会话，会退回欢迎页。
+    const target = `/chat?session=${encodeURIComponent(key)}`;
     const token = await gatewayToken();
     const hash = token ? `#token=${encodeURIComponent(token)}` : '';
     const base = typeof GATEWAY_URL === 'string' ? GATEWAY_URL : 'http://127.0.0.1:18789';
@@ -1969,6 +2183,58 @@
     });
   }
 
+  /** 统一的确认弹窗：和重命名用的输入浮层同一套骨架，别再用系统弹窗 */
+  function confirmDialog(opts) {
+    const o = opts || {};
+    return new Promise((resolve) => {
+      const mask = document.createElement('div');
+      mask.className = 'ask-mask';
+      const box = document.createElement('div');
+      box.className = 'ask-box';
+      const t = document.createElement('div');
+      t.className = 'ask-t';
+      t.textContent = o.title || '确认操作';
+      const msg = document.createElement('div');
+      msg.className = 'ask-msg';
+      msg.textContent = o.message || '';
+      const ft = document.createElement('div');
+      ft.className = 'ask-ft';
+      const cancel = document.createElement('button');
+      cancel.type = 'button';
+      cancel.className = 'sbtn';
+      cancel.textContent = '取消';
+      const ok = document.createElement('button');
+      ok.type = 'button';
+      ok.className = 'sbtn solid' + (o.danger ? ' is-danger' : '');
+      ok.textContent = o.okText || '确定';
+      ft.appendChild(cancel);
+      ft.appendChild(ok);
+      box.appendChild(t);
+      box.appendChild(msg);
+      box.appendChild(ft);
+      mask.appendChild(box);
+      document.body.appendChild(mask);
+
+      let done = false;
+      const close = (val) => {
+        if (done) return;
+        done = true;
+        document.removeEventListener('keydown', onKey);
+        mask.remove();
+        resolve(val);
+      };
+      const onKey = (e) => {
+        if (e.key === 'Escape') close(false);
+        if (e.key === 'Enter') close(true);
+      };
+      cancel.addEventListener('click', () => close(false));
+      ok.addEventListener('click', () => close(true));
+      mask.addEventListener('click', (e) => { if (e.target === mask) close(false); });
+      document.addEventListener('keydown', onKey);
+      setTimeout(() => { try { ok.focus(); } catch (e) { /* ignore */ } }, 30);
+    });
+  }
+
   /** Electron 里 window.prompt 不可用，自己画一个输入浮层 */
   function askText(title, def) {
     return new Promise((resolve) => {
@@ -2020,14 +2286,6 @@
     document.querySelectorAll('.sidebar-session-menu, .sd-menu').forEach((m) => m.remove());
   }
 
-  function copyText(t) {
-    if (!t) return;
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(t).then(() => toast('已复制'), () => toast('复制失败'));
-    } else {
-      toast('复制失败');
-    }
-  }
 
   /** 行内重命名：把标题换成输入框，失焦即保存 */
   function inlineRename(item, row) {
@@ -2063,8 +2321,11 @@
       const params = { key: item.key, label: val };
       const agentId = item.agentId || agentIdOf(item.key);
       if (agentId) params.agentId = agentId;
+      const prevUpdated = item.updatedAt;
+      markMetaPatch(item.key);
       try {
         await gwRequestRetry('sessions.patch', params, 1);
+        if (prevUpdated) item.updatedAt = prevUpdated;
         nameEl.textContent = val;
         item.displayName = val;
         sessionTitles[item.key] = val;
@@ -2219,7 +2480,7 @@
     { key: 'agents', name: '智能体', soon: true },
     { key: 'instances', name: '实例', soon: true },
     { key: 'nodes', name: '节点', soon: true },
-    { key: 'plugins', name: '插件', soon: true },
+    { key: 'plugins', name: '插件' },
     { key: 'activity', name: '活动', soon: true },
     { key: 'dreams', name: '梦境', soon: true },
   ];
@@ -2494,43 +2755,6 @@
     mask.addEventListener('click', (e) => { if (e.target === mask) close(); });
   }
 
-  function showMoreMenu(x, y) {
-    closeSessionMenu();
-    const menu = document.createElement('div');
-    menu.className = 'sidebar-session-menu';
-    menu.setAttribute('role', 'menu');
-    const items = [
-      ['概览', () => showView('overview')],
-      ['定时任务', () => showView('tasks')],
-      ['技能', () => showView('skills')],
-      ['日志', () => openSettings('logs')],
-      ['设置', () => openSettings('general')],
-    ];
-    items.forEach(([label, fn]) => {
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.className = 'sidebar-session-menu__item';
-      b.setAttribute('role', 'menuitem');
-      const tx = document.createElement('span');
-      tx.className = 'sidebar-session-menu__text';
-      tx.textContent = label;
-      b.appendChild(tx);
-      b.addEventListener('click', (e) => {
-        e.stopPropagation();
-        closeSessionMenu();
-        fn();
-      });
-      menu.appendChild(b);
-    });
-    document.body.appendChild(menu);
-    const r = menu.getBoundingClientRect();
-    menu.style.left = Math.min(x, window.innerWidth - r.width - 8) + 'px';
-    menu.style.top = Math.max(8, y - r.height - 6) + 'px';
-    setTimeout(() => {
-      document.addEventListener('click', closeSessionMenu, { once: true });
-      window.addEventListener('blur', closeSessionMenu, { once: true });
-    }, 0);
-  }
 
   function showSortMenu(x, y) {
     closeSessionMenu();
@@ -2628,12 +2852,31 @@
     }, 0);
   }
 
+  /** 元数据 patch（置顶 / 重命名 / 标未读）会让服务端刷新 updatedAt，
+      记录操作时间，避免 isSessionRunning 的「10 秒内更新」兜底把它误判成运行中 */
+  const metaPatchAt = new Map();
+
+  function markMetaPatch(key) {
+    if (!key) return;
+    const now = Date.now();
+    metaPatchAt.set(key, now);
+    // 顺手清理过期项，Map 不会无限增长
+    metaPatchAt.forEach((t, k) => {
+      if (now - t > 60000) metaPatchAt.delete(k);
+    });
+  }
+
   async function patchSession(item, patch, okText) {
     const params = { key: item.key, ...patch };
     const agentId = item.agentId || agentIdOf(item.key);
     if (agentId) params.agentId = agentId;
+    const prevUpdated = item.updatedAt;
+    // 请求前就标记：服务端推送可能早于 patch 响应回来
+    markMetaPatch(item.key);
     try {
       await gwRequestRetry('sessions.patch', params, 1);
+      // 元数据不算内容更新，本地时间保持不变
+      if (prevUpdated) item.updatedAt = prevUpdated;
       if (okText) toast(okText);
       return true;
     } catch (e) {
@@ -2781,9 +3024,14 @@
     const params = { key: item.key, pinned: !item.pinned };
     const agentId = item.agentId || agentIdOf(item.key);
     if (agentId) params.agentId = agentId;
+    const prevUpdated = item.updatedAt;
+    // 先标记再发请求，避免服务端推送抢在响应之前
+    markMetaPatch(item.key);
     try {
       await gwRequestRetry('sessions.patch', params, 1);
       item.pinned = !item.pinned;
+      // 置顶只动元数据，别让服务端刷新的 updatedAt 被当成「正在运行」
+      if (prevUpdated) item.updatedAt = prevUpdated;
       // 只更新按钮和节点顺序，不重建整个列表，否则会整表闪一下
       const row = document.querySelector(`#sdRecent .sidebar-recent-session[data-session-key="${CSS.escape(item.key)}"]`);
       const pinBtn = row && row.querySelector('.sd-act');
@@ -2852,12 +3100,15 @@
     return out;
   }
 
-  /** 会话是否正在跑：hasActiveRun 为主，最近 10 秒有更新也算（cron 任务刚入队时字段还没翻） */
+  /** 会话是否正在跑：hasActiveRun 为主，最近 10 秒有更新也算（cron 任务刚入队时字段还没翻）。
+      元数据 patch 也会刷新 updatedAt，那类更新不算运行中。 */
   function isSessionRunning(item) {
     if (!item) return false;
     if (item.hasActiveRun || item.activeRun || item.running) return true;
-    const t = item.updatedAt || 0;
-    return t > 0 && Date.now() - t < 10000;
+    const t = Number(item.updatedAt) || 0;
+    if (!(t > 0 && Date.now() - t < 10000)) return false;
+    const patched = metaPatchAt.get(item.key) || 0;
+    return Date.now() - patched > 12000;
   }
 
   /** 结构没变时只更新行内容，避免整表重建导致闪烁、丢 hover */
@@ -3001,7 +3252,13 @@
 
   async function deleteGroup(name) {
     if (!name) return;
-    if (!window.confirm(`删除分组「${name}」？组内会话不会被删除，会回到未分组。`)) return;
+    const yes = await confirmDialog({
+      title: '删除分组',
+      message: `删除分组「${name}」？组内会话不会被删除，会回到未分组。`,
+      okText: '删除',
+      danger: true
+    });
+    if (!yes) return;
     const targets = sideItems.filter((it) => (it.category || '') === name);
     for (const it of targets) {
       await patchSession(it, { category: null }, '');
@@ -3242,8 +3499,6 @@
      .sidebar-footer-bar              底栏：设置、文档、配对、主题
      只改这些原生节点的内容与行为，点击通过 jzai:// 回传外壳。
   ================================================================ */
-  let brandLogoData = '';
-  /** 控制台里把 Assistant 头像换成荐智 logo、名称换成中文 */
   /** 平台用户名：/api/cw/user/profile 的 username */
   let profileName = '';
 
@@ -3271,15 +3526,6 @@
     el.textContent = (effectiveName() || '你').slice(0, 1);
   }
 
-  function paintName() {
-    const n = effectiveName();
-    const sd = $('#sdUserName');
-    if (sd) sd.textContent = n || '你好';
-    paintAvatar($('#sdAv'));
-    paintAvatar($('#popAv'));
-    text('popName', n || '你好');
-    text('userName', n || '你好');
-  }
 
 
   /** 控制台是否可以安全执行脚本：已挂载 + dom-ready 过 */
@@ -3313,7 +3559,6 @@
     return pending.then((r) => r).catch(() => 'reject');
   }
 
-  let lastChromeAt = 0;
   /**
    * 原生侧栏改造（幂等补丁 + 事件委托 + DOM 变更守护）
    *
@@ -3794,15 +4039,6 @@
      OpenClaw 自己的侧栏和顶栏被外壳收掉了，这里给它留一个入口：
      点击后在 webview 内点对应的导航链接（SPA 路由），失败提示手动进入。
   ========================================================= */
-  const CONSOLE_PAGES = [
-    { path: 'sessions', label: '会话' },
-    { path: 'tasks', label: '任务' },
-    { path: 'skills', label: '技能' },
-    { path: 'cron', label: '定时任务' },
-    { path: 'usage', label: '用量' },
-    { path: 'logs', label: '日志' },
-    { path: 'settings', label: '设置' }
-  ];
 
   function openConsolePage(path) {
     enterRuntime('控制台 · ' + path);
@@ -3899,23 +4135,7 @@
     }
   }
 
-  /** 分段选择器：给一组 .sg 绑定选中态与回调 */
   /** 把弹层贴到触发按钮下方，避免在窗口底部弹出一大块 */
-  function placePopover(pop, anchor) {
-    if (!pop || !anchor) return;
-    const rect = anchor.getBoundingClientRect();
-    pop.style.bottom = 'auto';
-    pop.style.top = Math.round(rect.bottom + 6) + 'px';
-    pop.style.left = Math.round(rect.left) + 'px';
-    const width = pop.offsetWidth || 240;
-    if (rect.left + width > window.innerWidth - 12) {
-      pop.style.left = Math.max(12, window.innerWidth - width - 12) + 'px';
-    }
-    const height = pop.offsetHeight || 220;
-    if (rect.bottom + 6 + height > window.innerHeight - 12) {
-      pop.style.top = Math.max(12, window.innerHeight - height - 12) + 'px';
-    }
-  }
 
   /** 复用控制台自带的搜索（Ctrl/⌘+K 命令面板），不再自建输入框 */
   function openConsoleSearch() {
@@ -3987,14 +4207,6 @@
   /* ==================== 概览数据 ==================== */
   let cachedState = null;
 
-  function currentMainUrl() {
-    try {
-      // renderer.js 顶层声明了 let mainUrl，同页面脚本共享全局词法环境
-      return typeof mainUrl === 'string' ? mainUrl : '';
-    } catch (e) {
-      return '';
-    }
-  }
 
   function pill(el, ok, text) {
     if (!el) return;
@@ -4029,13 +4241,6 @@
     text('ovCoworker', coworker || (activated ? '已授权员工' : '未激活'));
     text('ovAuth', activated ? (state.serverReachable === false ? '已激活 · 服务不可达' : '已激活') : '未激活');
     pill($('#ovAuthPill'), activated, activated ? '已授权' : '未授权');
-    text('setCoworkerName', coworker || '未激活');
-    text('accCoworker', coworker || (activated ? '已授权员工' : '未激活'));
-    pill($('#accAuthPill'), activated, activated ? '已授权' : '未授权');
-    text('aboutEnt', enterprise || (activated ? '已授权企业' : '未授权'));
-    pill($('#aboutAuthPill'), activated, activated ? '已授权' : '未授权');
-    text('accEnt', enterprise || (activated ? '已授权企业' : '未授权'));
-    pill($('#accAuthPill2'), activated, activated ? '已授权' : '未授权');
     text('popName', coworker);
     text('popEnt', enterprise || (activated ? '已授权' : '未激活'));
     text('userName', coworker);
@@ -4044,6 +4249,8 @@
     if (sdUserName) sdUserName.textContent = coworker;
     paintAvatar($('#sdAv'));
     paintAvatar($('#popAv'));
+    // 概览顶部的方头像跟侧栏、用户菜单一样取名称首字，不是品牌 logo
+    paintAvatar($('#heroAv'));
     const heroTitle = $('#heroTitle');
     if (heroTitle) heroTitle.textContent = coworker || '荐智 CoWorker';
     const heroSub = $('#heroSub');
@@ -4062,32 +4269,10 @@
   // 刚扫码成功的保护窗口：插件把状态写回网关有延迟，这期间不要把「已绑定」翻回未绑定
   let wechatBoundAt = 0;
 
-  function setChannelButton(btn, bound) {
-    if (!btn) return;
-    btn.textContent = bound ? '管理' : '绑定';
-    // 未绑定用主按钮引导，已绑定降为次级按钮，风格和设置里其它按钮一致
-    btn.classList.toggle('solid', !bound);
-  }
-
   function renderChannels() {
     const w = channelState.wechat;
     const d = channelState.ding;
 
-    pill($('#chWechatPill'), w === null ? undefined : w, w === null ? '—' : (w ? '已绑定' : '未绑定'));
-    pill($('#chDingPill'), d === null ? undefined : d, d === null ? '—' : (d ? '已绑定' : '未绑定'));
-    setChannelButton($('#chWechatBtn'), w === true);
-    setChannelButton($('#chDingBtn'), d === true);
-
-    text('ovWechat', w === null ? '—' : (w ? '已绑定' : '未绑定'));
-    text('ovDingtalk', d === null ? '—' : (d ? '已绑定' : '未绑定'));
-    const ovW = $('#ovBindWechat');
-    if (ovW) ovW.textContent = w ? '管理' : '绑定';
-    const ovD = $('#ovBindDingtalk');
-    if (ovD) ovD.textContent = d ? '管理' : '绑定';
-
-    const count = (w ? 1 : 0) + (d ? 1 : 0);
-    const badge = $('#chCount');
-    if (badge) badge.textContent = String(count);
 
     renderMobileWechat();
     renderWxQr();
@@ -4106,11 +4291,6 @@
       stat.textContent = channelState.wechat === null
         ? '微信助理 · 状态未知'
         : (bound ? '微信助理 · 已绑定' : '微信助理 · 未绑定');
-    }
-    const btn = $('#mWxBind');
-    if (btn) {
-      btn.textContent = bound ? '重新绑定' : '绑定';
-      btn.classList.toggle('solid', !bound);
     }
   }
 
@@ -4269,15 +4449,9 @@
     // 侧栏品牌下的运行状态
     const sdStatus = $('#sdStatus');
     if (sdStatus) sdStatus.textContent = `${status} · v1.0.0`;
-    text('gwRuntime', 'OpenClaw 内置运行时');
-    text('aboutRuntime', 'OpenClaw 内置运行时');
     const ok = status === '运行中' || status === '已连接';
     if (ok) markRuntimeReady();
     pill($('#ovRuntimePill'), ok, status);
-    pill($('#gwWsPill'), ok, ok ? '监听中' : '未连接');
-    text('gwMainUrl', currentMainUrl() || '未配置');
-    text('accMainUrl', currentMainUrl() || '未配置');
-    text('aboutUrl', currentMainUrl() || '未配置');
   }
 
   /* ==================== 初始化 ==================== */
@@ -4317,8 +4491,6 @@
     // 侧栏（自绘）：新建 / 用户 / 移动端 / 设置
     const sdNew = $('#sdNew');
     if (sdNew) sdNew.addEventListener('click', newSideSession);
-    const sdNewTop = $('#sdNewTop');
-    if (sdNewTop) sdNewTop.addEventListener('click', newSideSession);
 
     // 会话列表空白处右键：新建分组。会话行自己的右键菜单在 sideRow 里处理
     const sdRecentBox = $('#sdRecent');
@@ -4393,9 +4565,6 @@
       loadSideSessions().catch(() => {});
     }, 15000);
 
-    // 初始面包屑（默认落在控制台会话区）
-    const crumbInit = $('#crumb');
-    if (crumbInit) crumbInit.textContent = '对话';
 
     // 导航
     $$('[data-view]').forEach((b) => {
@@ -4405,20 +4574,9 @@
 
     // 顶栏日志
     const btnTopLog = $('#btnTopLog');
-    if (btnTopLog) btnTopLog.addEventListener('click', () => proxyClick('logToggle', '工作台'));
+    if (btnTopLog) btnTopLog.addEventListener('click', () => toggleLogPanel());
 
 
-
-    const sfUser = $('#sfUser');
-    if (sfUser) {
-      sfUser.addEventListener('click', (e) => {
-        e.stopPropagation();
-        $('#morePop')?.classList.remove('show');
-        mobilePinned = false;
-        showMobile(false);
-        showUserPop(!$('#userPop')?.classList.contains('show'));
-      });
-    }
 
     // 控制台在 CSS 宽度 ≤1100px 会切成移动端布局（侧栏变抽屉），
     // 1080 窗口正好落进去。缩放 0.9 把有效宽度拉到 1200 以上，保持桌面栅格。
@@ -4452,7 +4610,7 @@
     const popLogs = $('#popLogs');
     if (popLogs) popLogs.addEventListener('click', () => {
       showUserPop(false);
-      proxyClick('logToggle', '工作台');
+      toggleLogPanel();
     });
 
     const popQuit = $('#popQuit');
@@ -4463,141 +4621,6 @@
         toast('退出失败，请手动关闭窗口');
       }
     });
-
-    // 设置关闭
-    const closeBtn = $('#closeSettings');
-    if (closeBtn) closeBtn.addEventListener('click', closeSettings);
-    const mask = $('#settingsMask');
-    if (mask) {
-      mask.addEventListener('click', (e) => {
-        if (e.target === mask) closeSettings();
-      });
-    }
-
-    // 设置导航
-    $$('.snav .n').forEach((b) => {
-      b.addEventListener('click', () => selectPanel(b.dataset.panel));
-    });
-
-    // 外观
-    $$('.theme').forEach((t) => {
-      t.addEventListener('click', () => {
-        applyTheme(t.dataset.theme);
-        toast('主题：' + (t.querySelector('.nm')?.textContent || ''));
-      });
-    });
-
-    const swSideOpen = $('#swSideOpen');
-    if (swSideOpen) {
-      // 这一项是「启动时的默认状态」，改了不立刻折叠/展开，只影响下次启动
-      swSideOpen.classList.toggle('on', store.get('sideOpenOnLaunch', true) !== false);
-      swSideOpen.addEventListener('click', () => {
-        const next = !swSideOpen.classList.contains('on');
-        swSideOpen.classList.toggle('on', next);
-        store.set('sideOpenOnLaunch', next);
-        toast(next ? '下次启动时展开侧栏' : '下次启动时折叠侧栏');
-      });
-    }
-
-    // 字体滑块
-    const range = $('#fontRange');
-    if (range) {
-      range.addEventListener('input', () => applyFont(range.value));
-    }
-
-    // 待接入项
-    $$('[data-pending]').forEach((el) => {
-      el.addEventListener('click', () => toast(`「${el.dataset.pending}」需要主进程支持，下一版接入`));
-    });
-
-    // 通道按钮（代理到原有流程）
-    const chWechatBtn = $('#chWechatBtn');
-    if (chWechatBtn) chWechatBtn.addEventListener('click', () => proxyClick('wechatBindEntry', '微信绑定'));
-    const ovBindWechat = $('#ovBindWechat');
-    if (ovBindWechat) ovBindWechat.addEventListener('click', () => proxyClick('wechatBindEntry', '微信绑定'));
-    const chDingBtn = $('#chDingBtn');
-    if (chDingBtn) chDingBtn.addEventListener('click', () => proxyClick('dingtalkBindEntry', '钉钉绑定'));
-    const ovBindDingtalk = $('#ovBindDingtalk');
-    if (ovBindDingtalk) ovBindDingtalk.addEventListener('click', () => proxyClick('dingtalkBindEntry', '钉钉绑定'));
-
-    // 概览快捷操作
-    const ovOpenWorkspace = $('#ovOpenWorkspace');
-    if (ovOpenWorkspace) ovOpenWorkspace.addEventListener('click', () => {
-      enterRuntime('工作台');
-      if (!$('#webviewContainer')?.classList.contains('show')) toast('运行时尚未就绪，请等待启动完成');
-    });
-    const ovOpenSettings = $('#ovOpenSettings');
-    if (ovOpenSettings) ovOpenSettings.addEventListener('click', () => openSettings('general'));
-    const ovOpenLogs = $('#ovOpenLogs');
-    if (ovOpenLogs) ovOpenLogs.addEventListener('click', () => proxyClick('logToggle', '工作台'));
-    const skOpenWorkspace = $('#skOpenWorkspace');
-    if (skOpenWorkspace) skOpenWorkspace.addEventListener('click', () => {
-      enterRuntime('工作台');
-    });
-
-    // 设置内其它入口
-    const logOpenFromSettings = $('#logOpenFromSettings');
-    if (logOpenFromSettings) logOpenFromSettings.addEventListener('click', () => {
-      closeSettings();
-      proxyClick('logToggle', '工作台');
-    });
-    const logExportFromSettings = $('#logExportFromSettings');
-    if (logExportFromSettings) logExportFromSettings.addEventListener('click', () => {
-      const btn = $('#logExport');
-      if (btn) btn.click(); else toast('日志导出不可用');
-    });
-    const logRestart = $('#logRestart');
-    const gwRestart = $('#gwRestart');
-    [logRestart, gwRestart].forEach((btn) => {
-      if (btn) btn.addEventListener('click', async () => {
-        toast('正在重启网关…');
-        try {
-          await ipcRenderer.invoke('restart-gateway');
-          toast('网关已重启');
-        } catch (e) {
-          toast('重启失败：' + e.message);
-        }
-      });
-    });
-
-    const aboutOpenLogs = $('#aboutOpenLogs');
-    if (aboutOpenLogs) aboutOpenLogs.addEventListener('click', () => {
-      closeSettings();
-      proxyClick('logToggle', '工作台');
-    });
-    const aboutCopyUrl = $('#aboutCopyUrl');
-    if (aboutCopyUrl) aboutCopyUrl.addEventListener('click', async () => {
-      try {
-        await navigator.clipboard.writeText(currentMainUrl() || '');
-        toast('服务地址已复制');
-      } catch (e) {
-        toast('复制失败');
-      }
-    });
-
-    // 修改服务地址 / 重新激活 → 走原激活流程
-    ['#gwEditUrl', '#accEditUrl'].forEach((sel) => {
-      const el = $(sel);
-      if (el) el.addEventListener('click', () => {
-        closeSettings();
-        proxyClick('logToggle', '工作台');
-      });
-    });
-    const accReactivate = $('#accReactivate');
-    if (accReactivate) accReactivate.addEventListener('click', () => {
-      closeSettings();
-      proxyClick('logToggle', '工作台');
-    });
-
-    // 用户弹层
-    const btnUser = $('#btnUser');
-    if (btnUser) {
-      btnUser.addEventListener('click', (e) => {
-        e.stopPropagation();
-        $('#morePop')?.classList.remove('show');
-        showUserPop(!$('#userPop')?.classList.contains('show'));
-      });
-    }
 
     // 移动端浮窗：只保留一组悬停规则
     // （旧代码写死在 btnMobile 上，而那是已删除的自绘侧栏按钮，整块从未执行）
@@ -4761,16 +4784,6 @@
         selectMobileTab(t.dataset.mt);
       });
     });
-    const mWxBind = $('#mWxBind');
-    if (mWxBind) {
-      mWxBind.addEventListener('click', (e) => {
-        e.stopPropagation();
-        // 二维码就在 tab 里出，不再收起浮窗去开通道弹窗
-        if (wxQr.phase === 'loading') return;
-        startWxQr();
-      });
-    }
-
     const swMobile = $('#swMobile');
     if (swMobile) {
       swMobile.addEventListener('click', () => {
@@ -4785,8 +4798,6 @@
       closeChannel.addEventListener('click', () => {
         hideWeChatLogin();
         hideDingtalkLogin();
-        const crumb = $('#crumb');
-        if (crumb) crumb.textContent = '对话';
       });
     }
     const channelMask = $('#channelMask');
@@ -4820,10 +4831,6 @@
           enterRuntime('对话');
           return;
         }
-        if ($('#settingsMask')?.classList.contains('show')) {
-          closeSettings();
-          return;
-        }
         showUserPop(false);
         $('#morePop')?.classList.remove('show');
       }
@@ -4833,37 +4840,10 @@
       }
     });
 
-    // 更多菜单：侧栏只留「新建 / 最近会话 / 所有会话」，其余页面收在这里
-    const navMore = $('#navMore');
+    // 更多菜单：入口来自控制台侧栏的「更多」按钮（见 handleConsoleAction）
     const morePop = $('#morePop');
     const closeMore = () => morePop?.classList.remove('show');
-    if (navMore && morePop) {
-      navMore.addEventListener('click', (e) => {
-        e.stopPropagation();
-        const willShow = !morePop.classList.contains('show');
-        showUserPop(false);
-        if (willShow) {
-          renderMoreMenu();
-          placePopover(morePop, navMore);
-        }
-        morePop.classList.toggle('show', willShow);
-      });
-      const sfMore = $('#sfMore');
-      if (sfMore) {
-        sfMore.addEventListener('click', (e) => {
-          e.stopPropagation();
-          const willShow = !morePop.classList.contains('show');
-          showUserPop(false);
-          mobilePinned = false;
-          showMobile(false);
-          if (willShow) {
-            renderMoreMenu();
-            placePopover(morePop, sfMore);
-          }
-          morePop.classList.toggle('show', willShow);
-        });
-      }
-
+    if (morePop) {
       morePop.addEventListener('click', (e) => {
         const item = e.target.closest('[data-view]');
         if (item) {
@@ -4874,7 +4854,7 @@
         if (e.target.closest('.mi2')) closeMore();
       });
       document.addEventListener('click', (e) => {
-        if (!e.target.closest('#morePop') && !e.target.closest('#navMore')) closeMore();
+        if (!e.target.closest('#morePop')) closeMore();
       });
     }
 
@@ -4882,14 +4862,6 @@
     if (btnSearch) btnSearch.addEventListener('click', () => openConsoleSearch());
     const btnFilter = $('#btnFilter');
     if (btnFilter) btnFilter.addEventListener('click', () => openConsoleFilter());
-
-    const btnAllSessions = $('#btnAllSessions');
-    if (btnAllSessions) {
-      btnAllSessions.addEventListener('click', () => {
-        closeMore();
-        showView('sessions');
-      });
-    }
 
     const moreMenuEditor = $('#moreMenuEditor');
     if (moreMenuEditor) {
@@ -4952,70 +4924,6 @@
     });
     setTimeout(() => checkUpdate(false), 8000);
 
-    // 工作目录
-    const btnPickWorkDir = $('#btnPickWorkDir');
-    if (btnPickWorkDir) {
-      btnPickWorkDir.addEventListener('click', async () => {
-        try {
-          const picked = await ipcRenderer.invoke('select-workdir');
-          if (!picked || !picked.success) {
-            if (picked && picked.error && picked.error !== '用户取消选择') toast(picked.error);
-            return;
-          }
-          const target = $('#setWorkDir');
-          if (target) target.textContent = picked.path;
-          // 与控制台写的是同一个配置项，只是入口不同
-          try {
-            await gwRequest('config.patch', { patch: { agents: { defaults: { workspace: picked.path } } } });
-          } catch (first) {
-            await gwRequest('config.patch', { agents: { defaults: { workspace: picked.path } } });
-          }
-          toast('工作目录已更新');
-        } catch (e) {
-          toast('保存失败：' + (e.message || '网关未就绪'));
-        }
-      });
-    }
-
-    // 更多功能入口（设置里的页面入口）
-    $$('.rlinkv').forEach((b) => {
-      b.addEventListener('click', () => {
-        closeSettings();
-        showView(b.dataset.view);
-      });
-    });
-
-    const aboutCheckUpdate = $('#aboutCheckUpdate');
-    if (aboutCheckUpdate) aboutCheckUpdate.addEventListener('click', () => checkUpdate(true));
-    const gwLogOpen = $('#gwLogOpen');
-    if (gwLogOpen) gwLogOpen.addEventListener('click', () => { closeSettings(); openConsolePage('logs'); });
-    const gwSelfCheck = $('#gwSelfCheck');
-    if (gwSelfCheck) gwSelfCheck.addEventListener('click', () => { closeSettings(); openConsolePage('logs'); });
-
-    // 设置项搜索
-    const setSearch = $('#setSearch');
-    if (setSearch) {
-      setSearch.addEventListener('input', () => {
-        const q = setSearch.value.trim().toLowerCase();
-        $$('.snav .n').forEach((b) => {
-          b.style.display = (!q || (b.textContent || '').toLowerCase().includes(q)) ? '' : 'none';
-        });
-      });
-      setSearch.addEventListener('keydown', (e) => {
-        if (e.key !== 'Enter') return;
-        const first = $$('.snav .n').find((b) => b.style.display !== 'none');
-        if (first) selectPanel(first.dataset.panel);
-      });
-    }
-
-    // 运行环境入口（合并控制台设置）
-    $$('.rlink').forEach((b) => {
-      b.addEventListener('click', () => {
-        closeSettings();
-        openConsoleSettings(b.dataset.tab);
-      });
-    });
-
     // 客户端偏好
     loadPrefs();
 
@@ -5033,10 +4941,15 @@
           if (wv) rewriteConsoleSidebar(wv);
           return;
         }
-        if (payload.kind === 'menu') { applyMenuLayout(); return; }
-        if (payload.kind === 'menu') { renderMoreMenu(); return; }
-        if (payload.kind === 'open-log') { proxyClick('logToggle', '工作台'); return; }
+        if (payload.kind === 'menu') { applyMenuLayout(); renderMoreMenu(); return; }
+        if (payload.kind === 'open-log') { toggleLogPanel(); return; }
         if (payload.kind === 'open-console') { openConsoleSettings('model-providers'); }
+      });
+
+      // 设置窗口引导过来：直接切到指定页面
+      ipcRenderer.on('nav-to-view', (_e, view) => {
+        const v = String(view || '');
+        if (PAGE_DEFS[v]) showView(v);
       });
 
       ipcRenderer.on('settings-open-channel', (_e, msg) => {
