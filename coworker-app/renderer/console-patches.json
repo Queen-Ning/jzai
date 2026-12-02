@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "note": "控制台产物补丁清单。启动时执行，幂等；锚点找不到或次数不符会跳过并记日志，不会把页面改坏。",
+  "patches": [
+    {
+      "id": "console-skin",
+      "kind": "append",
+      "glob": "^index-.*\\.css$",
+      "file": "console-skin.css",
+      "marker": "/* === jzai-console-skin (auto-generated) === */"
+    }
+  ]
+}

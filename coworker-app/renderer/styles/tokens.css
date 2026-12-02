@@ -1,0 +1,129 @@
+/* ============================================================
+   设计令牌（浅色 / 深色）
+   所有颜色只在这里定义，组件里只用变量，方便整体换肤
+   ============================================================ */
+:root {
+  --brand: #E8641A;
+  --brand-strong: #C95210;
+  --brand-weak: #FDF1E9;
+
+  --ink: #1A1D26;
+  --ink-2: #5C6370;
+  --ink-3: #98A0AC;
+
+  --page: #F7F7F5;
+  --card: #FFFFFF;
+  --line: #E7E7E3;
+  --line-2: #D8D8CF;
+  --soft: #F7F7F5;
+  --soft-2: #F4F4EF;
+  --soft-3: #E7E7DF;
+
+  --green: #17924F;
+  --green-weak: #EAF6EE;
+  --warn: #B45309;
+  --warn-weak: #FDF3E7;
+  --danger: #D93B3B;
+
+  /* 侧栏 */
+  --side: #F4F4EF;
+  --side-2: #FFFFFF;
+  --side-3: #ECECE4;
+  --side-ink: #5C6370;
+  --side-hi: #1A1D26;
+  --side-line: #E2E2D9;
+  --side-mute: #8E949C;
+
+  --r: 10px;
+  --r-lg: 12px;
+  --r-xl: 16px;
+
+  --font: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --mono: 'Cascadia Mono', Consolas, 'Courier New', monospace;
+  --shadow-1: 0 1px 2px rgba(16, 20, 28, .05);
+  --shadow-2: 0 6px 20px rgba(16, 20, 28, .07);
+  --shadow-3: 0 16px 40px rgba(16, 20, 28, .16);
+}
+
+body.dark {
+  --brand: #F07A33;
+  --brand-strong: #FF8C47;
+  --brand-weak: #3A2419;
+
+  --ink: #EDEDE9;
+  --ink-2: #9C9C96;
+  --ink-3: #6E6E68;
+
+  --page: #191917;
+  --card: #202020;
+  --line: #2E2E2A;
+  --line-2: #3A3A35;
+  --soft: #262624;
+  --soft-2: #2C2C29;
+  --soft-3: #33332F;
+
+  --green: #3EA76A;
+  --green-weak: #16301F;
+  --warn: #E0A040;
+  --warn-weak: #33270F;
+  --danger: #E56464;
+
+  --side: #1F1F1D;
+  --side-2: #2B2B28;
+  --side-3: #33332F;
+  --side-ink: #9C9C96;
+  --side-hi: #EDEDE9;
+  --side-line: #2E2E2A;
+  --side-mute: #6E6E68;
+
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, .4);
+  --shadow-2: 0 6px 20px rgba(0, 0, 0, .45);
+  --shadow-3: 0 18px 46px rgba(0, 0, 0, .6);
+}
+
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  font-family: var(--font);
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--ink);
+  background: var(--page);
+  overflow: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+
+button {
+  font-family: inherit;
+}
+
+/* 滚动条：细一点，别抢视线 */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--line-2);
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--ink-3);
+  background-clip: padding-box;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}

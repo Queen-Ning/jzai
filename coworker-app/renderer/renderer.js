@@ -67,6 +67,7 @@ let statusDot, statusText, logPanel, logContent, logToggle, logClear, logClose;
 let wechatLoginCard, wechatLoginBtn, wechatCancelBtn, wechatOutput, wechatQrCode;
 let dingtalkBindEntry, dingtalkLoginCard, dingtalkCancelBtn, dingtalkStatus;
 let dingtalkManualToggle, dingtalkManualForm, dingtalkClientIdInput, dingtalkClientSecretInput, dingtalkSaveManualBtn;
+let dingtalkBoundInfo, dingtalkBoundClientId, dingtalkBoundClientSecret, dingtalkBoundEnabled, dingtalkRebindBtn, dingtalkCardSubtitle;
 
 // 全局错误捕获
 window.addEventListener('error', (event) => {
@@ -142,6 +143,12 @@ function initDOMElements() {
   dingtalkClientIdInput = document.getElementById('dingtalkClientId');
   dingtalkClientSecretInput = document.getElementById('dingtalkClientSecret');
   dingtalkSaveManualBtn = document.getElementById('dingtalkSaveManualBtn');
+  dingtalkBoundInfo = document.getElementById('dingtalkBoundInfo');
+  dingtalkBoundClientId = document.getElementById('dingtalkBoundClientId');
+  dingtalkBoundClientSecret = document.getElementById('dingtalkBoundClientSecret');
+  dingtalkBoundEnabled = document.getElementById('dingtalkBoundEnabled');
+  dingtalkRebindBtn = document.getElementById('dingtalkRebindBtn');
+  dingtalkCardSubtitle = document.getElementById('dingtalkCardSubtitle');
 
   console.log('[RENDERER] DOM元素初始化完成');
   rendererPerf.mark('dom-init-complete');
@@ -408,7 +415,9 @@ function setupEventListeners() {
       await ipcRenderer.invoke('wechat-login-cancel');
       initState.needWechatBind = false;
       hideWeChatLogin();
-      await showGateway();
+      if (!webviewContainer || !webviewContainer.classList.contains('show')) {
+        await showGateway();
+      }
     });
   }
 
@@ -443,21 +452,33 @@ function setupEventListeners() {
   // 手动绑定钉钉入口
   if (dingtalkBindEntry) {
     dingtalkBindEntry.addEventListener('click', async () => {
-      addLog('手动发起钉钉绑定', 'info');
+      addLog('打开钉钉绑定面板', 'info');
       showDingtalkLogin();
       renderDingtalkQrLoading();
-      setDingtalkStatus('正在向钉钉申请授权二维码…');
+      setDingtalkStatus('正在读取已绑定的机器人…');
       try {
-        const result = await ipcRenderer.invoke('dingtalk-login');
-        if (!result || !result.success) {
-          const reason = result?.error || '未知错误';
-          addLog(`钉钉授权启动失败: ${reason}`, 'error');
-          setDingtalkStatus(`启动失败：${reason}`);
+        const cfg = await ipcRenderer.invoke('dingtalk-config-get');
+        if (cfg && cfg.success && cfg.configured && cfg.config) {
+          addLog(`已绑定钉钉机器人（AppKey ${cfg.config.clientId || '—'}）`, 'info');
+          showDingtalkBound(cfg.config);
+          return;
+        }
+        if (cfg && cfg.success === false) {
+          addLog(`读取钉钉配置失败: ${cfg.error || '未知错误'}`, 'warn');
         }
       } catch (error) {
-        addLog(`钉钉授权启动异常: ${error.message}`, 'error');
-        setDingtalkStatus(`启动异常：${error.message}`);
+        addLog(`读取钉钉配置异常: ${error.message}`, 'warn');
       }
+      // 未绑定 → 直接进入扫码授权
+      await startDingtalkQrFlow();
+    });
+  }
+
+  // 重新绑定：跳过已绑定视图，直接重新发起授权
+  if (dingtalkRebindBtn) {
+    dingtalkRebindBtn.addEventListener('click', async () => {
+      addLog('重新绑定钉钉机器人', 'info');
+      await startDingtalkQrFlow();
     });
   }
 
@@ -467,7 +488,9 @@ function setupEventListeners() {
       addLog('取消钉钉绑定', 'info');
       await ipcRenderer.invoke('dingtalk-login-cancel');
       hideDingtalkLogin();
-      await showGateway();
+      if (!webviewContainer || !webviewContainer.classList.contains('show')) {
+        await showGateway();
+      }
     });
   }
 
@@ -841,8 +864,8 @@ ipcRenderer.on('wechat-login-success', (event) => {
 });
 
 // 监听微信登录二维码
-ipcRenderer.on('wechat-login-qrcode', (event, { qrUrl }) => {
-  console.log('[RENDERER] 收到二维码链接:', qrUrl);
+ipcRenderer.on('wechat-login-qrcode', (event, { qrUrl, qrDataUrl }) => {
+  console.log('[RENDERER] 收到二维码:', qrDataUrl ? '本地渲染' : qrUrl);
   // 获取二维码容器
   const qrWrapper = document.getElementById('wechatQrCodeWrapper');
   if (qrWrapper) {
@@ -858,18 +881,20 @@ ipcRenderer.on('wechat-login-qrcode', (event, { qrUrl }) => {
     qrImg.className = 'wechat-qrcode-image';
     qrImg.alt = '微信登录二维码';
 
-    // 使用 API 生成二维码（使用公共 API）
-    // 使用多个 API 提供商作为备选
-    const qrApis = [
-      `https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(qrUrl)}`,
-      `https://qrhost.com/?text=${encodeURIComponent(qrUrl)}&size=200`
-    ];
-
-    qrImg.src = qrApis[0];
-    qrImg.onerror = () => {
-      // 第一个 API 失败，尝试第二个
-      qrImg.src = qrApis[1];
-    };
+    if (qrDataUrl) {
+      // 主进程用本地 qrcode 库出图，不依赖外网
+      qrImg.src = qrDataUrl;
+    } else {
+      // 兜底：本地库不可用时走在线二维码服务
+      const qrApis = [
+        `https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(qrUrl)}`,
+        `https://qrhost.com/?text=${encodeURIComponent(qrUrl)}&size=200`
+      ];
+      qrImg.src = qrApis[0];
+      qrImg.onerror = () => {
+        qrImg.src = qrApis[1];
+      };
+    }
 
     // 创建提示文字
     const qrHint = document.createElement('div');
@@ -983,6 +1008,8 @@ function hideAllCards() {
   if (activationCard) activationCard.style.display = 'none';
   if (wechatLoginCard) wechatLoginCard.style.display = 'none';
   if (dingtalkLoginCard) dingtalkLoginCard.style.display = 'none';
+  const channelMask = document.getElementById('channelMask');
+  if (channelMask) channelMask.classList.remove('show');
   webviewContainer.classList.remove('show');
   stopBootTicker();
 }
@@ -1047,25 +1074,41 @@ function showActivation() {
 }
 
 function showWeChatLogin() {
-  hideAllCards();
+  // 通道绑定改为悬浮弹窗，不打断工作台
+  hideRuntimeCardsExcept(wechatLoginCard);
   if (wechatLoginCard) {
     wechatLoginCard.style.display = 'block';
   }
+  showChannelMask(true);
   updateStatus('connecting');
   addLog('请完成微信登录以继续', 'info');
+}
+
+/** 只隐藏同层卡片，不动 webview（通道绑定走弹窗） */
+function hideRuntimeCardsExcept(keep) {
+  [bootCard, diagnosticCard, activationCard, wechatLoginCard, dingtalkLoginCard].forEach((card) => {
+    if (card && card !== keep) card.style.display = 'none';
+  });
+}
+
+function showChannelMask(show) {
+  const mask = document.getElementById('channelMask');
+  if (mask) mask.classList.toggle('show', !!show);
 }
 
 function hideWeChatLogin() {
   if (wechatLoginCard) {
     wechatLoginCard.style.display = 'none';
   }
+  showChannelMask(false);
 }
 
 function showDingtalkLogin() {
-  hideAllCards();
+  hideRuntimeCardsExcept(dingtalkLoginCard);
   if (dingtalkLoginCard) {
     dingtalkLoginCard.style.display = 'block';
   }
+  showChannelMask(true);
   updateStatus('connecting');
   addLog('请使用钉钉扫码完成机器人授权', 'info');
 }
@@ -1073,6 +1116,60 @@ function showDingtalkLogin() {
 function hideDingtalkLogin() {
   if (dingtalkLoginCard) {
     dingtalkLoginCard.style.display = 'none';
+  }
+  showChannelMask(false);
+}
+
+/** 显示"已绑定"视图：隐藏二维码/状态/手动表单，展示脱敏凭据 */
+function showDingtalkBound(config) {
+  const cfg = config || {};
+  if (dingtalkCardSubtitle) dingtalkCardSubtitle.textContent = '当前已绑定机器人，如需更换请点「重新绑定」';
+  if (dingtalkBoundClientId) dingtalkBoundClientId.textContent = cfg.clientId || '—';
+  if (dingtalkBoundClientSecret) dingtalkBoundClientSecret.textContent = cfg.clientSecret || '—';
+  if (dingtalkBoundEnabled) dingtalkBoundEnabled.textContent = cfg.enabled === false ? '已停用' : '已启用';
+  if (dingtalkBoundInfo) dingtalkBoundInfo.style.display = 'block';
+  if (dingtalkRebindBtn) dingtalkRebindBtn.style.display = 'inline-block';
+
+  const qrWrapper = document.getElementById('dingtalkQrCodeWrapper');
+  if (qrWrapper) qrWrapper.style.display = 'none';
+  if (dingtalkStatus) dingtalkStatus.style.display = 'none';
+  if (dingtalkManualToggle && dingtalkManualToggle.parentElement) {
+    dingtalkManualToggle.parentElement.style.display = 'none';
+  }
+  if (dingtalkManualForm) dingtalkManualForm.style.display = 'none';
+  if (dingtalkCancelBtn) dingtalkCancelBtn.textContent = '关闭';
+}
+
+/** 恢复"未绑定/重新绑定"视图：显示二维码区域 */
+function hideDingtalkBound() {
+  if (dingtalkCardSubtitle) dingtalkCardSubtitle.textContent = '用钉钉扫描下方二维码完成授权';
+  if (dingtalkBoundInfo) dingtalkBoundInfo.style.display = 'none';
+  if (dingtalkRebindBtn) dingtalkRebindBtn.style.display = 'none';
+
+  const qrWrapper = document.getElementById('dingtalkQrCodeWrapper');
+  if (qrWrapper) qrWrapper.style.display = '';
+  if (dingtalkStatus) dingtalkStatus.style.display = '';
+  if (dingtalkManualToggle && dingtalkManualToggle.parentElement) {
+    dingtalkManualToggle.parentElement.style.display = '';
+  }
+  if (dingtalkCancelBtn) dingtalkCancelBtn.textContent = '取消';
+}
+
+/** 发起扫码授权流程 */
+async function startDingtalkQrFlow() {
+  hideDingtalkBound();
+  renderDingtalkQrLoading();
+  setDingtalkStatus('正在向钉钉申请授权二维码…');
+  try {
+    const result = await ipcRenderer.invoke('dingtalk-login');
+    if (!result || !result.success) {
+      const reason = result?.error || '未知错误';
+      addLog(`钉钉授权启动失败: ${reason}`, 'error');
+      setDingtalkStatus(`启动失败：${reason}`);
+    }
+  } catch (error) {
+    addLog(`钉钉授权启动异常: ${error.message}`, 'error');
+    setDingtalkStatus(`启动异常：${error.message}`);
   }
 }
 
@@ -1111,13 +1208,37 @@ async function showGateway(options = { delay: 0 }) {
     return;
   }
 
+  // 区分「应用启动」和「Ctrl+R 重载」：
+  // sessionStorage 在同一页面重载后保留，应用重启后清空。
+  // 重启默认进新会话（空白页），重载才恢复上次看的会话。
+  let isReload = false;
+  try {
+    isReload = sessionStorage.getItem('cw.booted') === '1';
+    sessionStorage.setItem('cw.booted', '1');
+  } catch (e) { /* ignore */ }
+
+  let startUrl = GATEWAY_URL;
+  if (isReload) {
+    try {
+      const lastSession = localStorage.getItem('cw.lastSessionKey') || '';
+      if (lastSession) {
+        startUrl = `${GATEWAY_URL}/chat?session=${encodeURIComponent(lastSession)}`;
+        addLog('重载：恢复上次会话', 'info');
+      }
+    } catch (e) { /* ignore */ }
+  } else {
+    // 启动默认进新会话（草稿面板），不要落到主对话上
+    startUrl = `${GATEWAY_URL}/chat`;
+    addLog('启动：进入新会话', 'info');
+  }
+
   // 获取 Gateway token 用于自动认证
-  let gatewayUrl = GATEWAY_URL;
+  let gatewayUrl = startUrl;
   try {
     const tokenInfo = await ipcRenderer.invoke('get-gateway-token');
     if (tokenInfo && tokenInfo.token) {
       // 使用 URL fragment 传递 token（推荐方式，避免服务器日志）
-      gatewayUrl = `${GATEWAY_URL}/#token=${encodeURIComponent(tokenInfo.token)}`;
+      gatewayUrl = `${startUrl}#token=${encodeURIComponent(tokenInfo.token)}`;
       addLog('Gateway token 已获取，将用于自动认证', 'info');
     }
   } catch (err) {
@@ -1175,18 +1296,16 @@ async function showGateway(options = { delay: 0 }) {
     showError('Gateway UI 加载失败，请检查 Gateway 是否正常运行');
   });
 
+  // 导航和标题变化太频繁（控制台每切一次会话就会触发），只留控制台输出，不写进日志面板
   actualWebview.addEventListener('did-navigate', (event) => {
-    addLog(`Gateway UI 导航到: ${event.url}`, 'info');
     console.log('[Webview] did-navigate:', event.url);
   });
 
   actualWebview.addEventListener('did-navigate-in-page', (event) => {
-    addLog(`Gateway UI 页内导航: ${event.url}`, 'info');
     console.log('[Webview] did-navigate-in-page:', event.url);
   });
 
   actualWebview.addEventListener('page-title-updated', (event) => {
-    addLog(`Gateway UI 标题更新: ${event.title}`, 'info');
     console.log('[Webview] page-title-updated:', event.title);
   });
 

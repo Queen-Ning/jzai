@@ -9,11 +9,401 @@
  * - 激活流程 (token / jzai:// 深链)
  */
 
-const { app, BrowserWindow, Tray, Menu, ipcMain, protocol, shell, session } = require('electron');
+const { app, BrowserWindow, Tray, Menu, ipcMain, protocol, shell, session, nativeTheme, powerSaveBlocker } = require('electron');
 const path = require('path');
 const { spawn } = require('child_process');
 const fs = require('fs');
 const os = require('os');
+
+// 标题栏覆盖层配色，必须和 renderer/styles/tokens.css 的 --card 保持一致
+const THEME_COLORS = {
+  light: { bar: '#F4F4EF', symbol: '#3A3D45' },
+  dark: { bar: '#1F1F1D', symbol: '#D8D8D2' }
+};
+
+/* ==================== 网关 RPC（主进程侧） ====================
+   renderer 直接连 ws 会被网关按 Origin 拒绝（Control UI 的 allowedOrigins 只放行
+   网关自身的 host）。主进程用 openclaw 自带的 ws 建连，不带 Origin，鉴权走
+   gateway token + client.mode='cli'（只有 cli 模式能拿到 operator 权限）。
+================================================================ */
+const WSModule = (() => {
+  const candidates = [
+    path.join(process.resourcesPath || '', 'openclaw', 'node_modules', 'ws'),
+    path.join(__dirname, '..', 'openclaw', 'node_modules', 'ws'),
+    path.join(__dirname, 'node_modules', 'ws'),
+  ];
+  for (const candidate of candidates) {
+    try {
+      return require(candidate);
+    } catch (error) {
+      /* 试下一个路径 */
+    }
+  }
+  console.warn('[Gateway RPC] 未找到 ws 模块，页面数据将不可用');
+  return null;
+})();
+
+const GW_SCOPES = ['operator.admin', 'operator.approvals', 'operator.pairing', 'operator.read', 'operator.write'];
+
+/**
+ * 微信登录事件广播到所有窗口：主窗口和独立设置窗口都要能收二维码。
+ */
+function broadcastToWindows(channel, payload) {
+  const { BrowserWindow } = require('electron');
+  BrowserWindow.getAllWindows().forEach((win) => {
+    try {
+      if (win && !win.isDestroyed() && win.webContents) win.webContents.send(channel, payload);
+    } catch (err) { /* 单个窗口失败不影响其它 */ }
+  });
+}
+
+function gatewayRpc(method, params, timeoutMs = 15000) {
+  return new Promise((resolve, reject) => {
+    if (!WSModule) {
+      reject(new Error('主进程缺少 ws 模块'));
+      return;
+    }
+    if (!currentGatewayToken) {
+      reject(new Error('网关尚未就绪'));
+      return;
+    }
+
+    let settled = false;
+    let ws = null;
+    const finish = (ok, value) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      try { ws.close(); } catch (error) { /* ignore */ }
+      if (ok) resolve(value);
+      else reject(value);
+    };
+
+    try {
+      ws = new WSModule(`ws://127.0.0.1:${GATEWAY_PORT}/`);
+    } catch (error) {
+      reject(new Error('无法连接网关'));
+      return;
+    }
+
+    const timer = setTimeout(() => finish(false, new Error('网关响应超时')), timeoutMs);
+
+    ws.on('message', (raw) => {
+      let msg = null;
+      try { msg = JSON.parse(raw.toString()); } catch (error) { return; }
+      if (!msg) return;
+
+      if (msg.type === 'event' && msg.event === 'connect.challenge') {
+        ws.send(JSON.stringify({
+          type: 'req',
+          id: 'c1',
+          method: 'connect',
+          params: {
+            minProtocol: 4,
+            maxProtocol: 4,
+            client: { id: 'cli', version: '1.0.0', platform: 'win32', mode: 'cli' },
+            role: 'operator',
+            scopes: GW_SCOPES,
+            caps: [],
+            commands: [],
+            permissions: {},
+            auth: { token: currentGatewayToken },
+            locale: 'zh-CN',
+            userAgent: 'jzai-coworker/1.0.0'
+          }
+        }));
+        return;
+      }
+
+      if (msg.type !== 'res') return;
+
+      if (msg.id === 'c1') {
+        if (!msg.ok) {
+          const error = new Error((msg.error && msg.error.message) || '网关鉴权失败');
+          error.retryable = !!(msg.error && msg.error.retryable);
+          finish(false, error);
+          return;
+        }
+        ws.send(JSON.stringify({ type: 'req', id: 'r1', method, params: params || {} }));
+        return;
+      }
+
+      if (msg.id === 'r1') {
+        if (msg.error) {
+          const error = new Error(msg.error.message || '网关返回错误');
+          error.retryable = !!msg.error.retryable;
+          error.code = msg.error.code;
+          finish(false, error);
+        } else {
+          finish(true, msg.payload);
+        }
+      }
+    });
+
+    ws.on('error', () => finish(false, new Error('无法连接网关')));
+    ws.on('close', () => finish(false, new Error('网关连接已关闭')));
+  });
+}
+
+// 直接读本地配置文件：网关的 config.get 要 3~10 秒（要合并所有插件默认值），
+// 读文件是毫秒级，设置窗口展示配置走这条，写仍然走 config.patch 保证校验和热加载
+console.log('[Config] read-openclaw-config handler 已注册');
+ipcMain.handle('read-openclaw-config', async () => {
+  try {
+    const file = path.join(app.getPath('home'), '.openclaw', 'openclaw.json');
+    const raw = await fs.promises.readFile(file, 'utf8');
+    return { ok: true, data: JSON.parse(raw) };
+  } catch (error) {
+    console.warn('[Config] 读取本地配置失败:', error.message);
+    return { ok: false, error: error.message };
+  }
+});
+
+// 会话标题：sessions.json 里通常没有名字，取 transcript 的第一条用户消息
+function firstUserText(head) {
+  for (const line of head.split('\n')) {
+    if (!line.includes('"user"')) continue;
+    try {
+      const obj = JSON.parse(line);
+      const msg = obj.message || obj;
+      if (!msg || msg.role !== 'user') continue;
+      const c = msg.content;
+      if (typeof c === 'string') return c;
+      if (Array.isArray(c)) {
+        const t = c.find((x) => x && x.type === 'text' && x.text);
+        if (t) return t.text;
+      }
+    } catch (e) { /* 忽略坏行 */ }
+  }
+  return '';
+}
+
+// 平台用户资料：登录人的显示名在这里（username 是中文名，name 是账号名）
+ipcMain.handle('fetch-user-profile', async () => {
+  const axios = require('axios');
+  const pt = readPersistentToken();
+  if (!pt || !pt.token || !pt.mainUrl) return { ok: false, error: '未激活' };
+  try {
+    const res = await axios.get(`${pt.mainUrl}/api/cw/user/profile`, {
+      headers: { Authorization: `Bearer ${pt.token}` },
+      timeout: 8000,
+    });
+    console.log('[Profile] 拿到用户资料:', res.data && (res.data.username || res.data.name));
+    return { ok: true, data: res.data || {} };
+  } catch (error) {
+    console.warn('[Profile] 拉取用户资料失败:', error.message);
+    return { ok: false, error: error.message };
+  }
+});
+
+/** 语义化版本比较：a > b 返回 1，相等 0，小于 -1 */
+function compareVersions(a, b) {
+  const pa = String(a || '').split('.').map((x) => parseInt(x, 10) || 0);
+  const pb = String(b || '').split('.').map((x) => parseInt(x, 10) || 0);
+  const len = Math.max(pa.length, pb.length);
+  for (let i = 0; i < len; i += 1) {
+    const x = pa[i] || 0;
+    const y = pb[i] || 0;
+    if (x > y) return 1;
+    if (x < y) return -1;
+  }
+  return 0;
+}
+
+// 客户端自身版本（用户菜单里显示的那个）
+ipcMain.handle('app-version', async () => ({
+  ok: true,
+  version: app.getVersion(),
+  name: app.getName(),
+}));
+
+// 检查客户端更新：问平台有没有更新的安装包（API Key 鉴权）
+ipcMain.handle('check-app-update', async () => {
+  const axios = require('axios');
+  const current = app.getVersion();
+  const pt = readPersistentToken();
+  if (!pt || !pt.token || !pt.mainUrl) {
+    return { ok: false, current, error: '未激活，无法检查更新' };
+  }
+  try {
+    const res = await axios.get(`${pt.mainUrl}/api/cw/app/version`, {
+      headers: { Authorization: `Bearer ${pt.token}` },
+      timeout: 8000,
+    });
+    const data = res.data || {};
+    const latest = data.version || '';
+    const available = !!(data.available && latest && compareVersions(latest, current) > 0);
+    console.log('[Update] 客户端版本:', current, '平台版本:', latest || '(未上传)', '可更新:', available);
+    return {
+      ok: true,
+      current,
+      latest: latest || null,
+      size: Number(data.size) || 0,
+      available,
+      downloadUrl: available ? `${pt.mainUrl}/api/cw/app/download` : '',
+    };
+  } catch (error) {
+    console.warn('[Update] 检查更新失败:', error.message);
+    return { ok: false, current, error: error.message };
+  }
+});
+
+// 下载安装包并启动安装向导
+ipcMain.handle('download-app-update', async (event) => {
+  const axios = require('axios');
+  const pt = readPersistentToken();
+  if (!pt || !pt.token || !pt.mainUrl) return { ok: false, error: '未激活' };
+  const dir = path.join(app.getPath('temp'), 'jzai-coworker-update');
+  try {
+    fs.mkdirSync(dir, { recursive: true });
+    const target = path.join(dir, `JZAI-CoWorker-Setup-${Date.now()}.exe`);
+    const res = await axios.get(`${pt.mainUrl}/api/cw/app/download`, {
+      headers: { Authorization: `Bearer ${pt.token}` },
+      responseType: 'stream',
+      timeout: 0,
+    });
+    const total = Number(res.headers['content-length'] || 0);
+    let received = 0;
+    await new Promise((resolve, reject) => {
+      const ws = fs.createWriteStream(target);
+      res.data.on('data', (chunk) => {
+        received += chunk.length;
+        if (total) {
+          const percent = Math.min(100, Math.round((received / total) * 100));
+          try { event.sender.send('app-update-progress', { received, total, percent }); } catch (e) { /* 窗口已关 */ }
+        }
+      });
+      res.data.on('error', reject);
+      ws.on('error', reject);
+      ws.on('finish', resolve);
+      res.data.pipe(ws);
+    });
+    console.log('[Update] 安装包已下载:', target, (received / 1024 / 1024).toFixed(1) + 'MB');
+    // 启动安装向导：失败时把错误交给渲染层，让用户能手动打开目录
+    const openError = await shell.openPath(target);
+    return { ok: true, path: target, size: received, openError: openError || '' };
+  } catch (error) {
+    console.warn('[Update] 下载安装包失败:', error.message);
+    return { ok: false, error: error.message };
+  }
+});
+
+ipcMain.handle('read-session-titles', async () => {
+  const out = {};
+  try {
+    const base = path.join(app.getPath('home'), '.openclaw', 'agents', 'main', 'sessions');
+    const idx = JSON.parse(await fs.promises.readFile(path.join(base, 'sessions.json'), 'utf8'));
+    await Promise.all(Object.keys(idx).map(async (key) => {
+      const meta = idx[key] || {};
+      if (meta.displayName) {
+        out[key] = String(meta.displayName).trim();
+        return;
+      }
+      const file = meta.sessionFile;
+      if (!file) return;
+      try {
+        const fh = await fs.promises.open(file, 'r');
+        const buf = Buffer.alloc(16384);
+        const { bytesRead } = await fh.read(buf, 0, 16384, 0);
+        await fh.close();
+        const text = firstUserText(buf.slice(0, bytesRead).toString('utf8'));
+        if (text) out[key] = text.replace(/\s+/g, ' ').trim().slice(0, 32);
+      } catch (e) { /* 单个会话失败不影响整体 */ }
+    }));
+    return { ok: true, titles: out };
+  } catch (error) {
+    return { ok: false, error: error.message, titles: {} };
+  }
+});
+
+ipcMain.handle('gw-rpc', async (_event, request) => {
+  const method = request && request.method;
+  if (!method) return { ok: false, error: 'missing method' };
+  try {
+    // config.get 要合并全部插件配置，实测 4~11 秒，默认 15 秒容易卡边超时
+    const timeout = method === 'config.get' ? 45000 : 15000;
+    const payload = await gatewayRpc(method, request.params || {}, timeout);
+    return { ok: true, payload };
+  } catch (error) {
+    return { ok: false, error: error.message, retryable: !!error.retryable, code: error.code };
+  }
+});
+
+/* ==================== 客户端偏好（托盘/自启/防休眠/代理） ==================== */
+let sleepBlockerId = null;
+let sleepBlockerType = null;
+const prefPath = () => path.join(app.getPath('userData'), 'shell-prefs.json');
+
+function readPrefs() {
+  try {
+    return JSON.parse(fs.readFileSync(prefPath(), 'utf8'));
+  } catch (error) {
+    return {};
+  }
+}
+
+function writePrefs(patch) {
+  const next = { ...readPrefs(), ...patch };
+  try {
+    fs.mkdirSync(path.dirname(prefPath()), { recursive: true });
+    fs.writeFileSync(prefPath(), JSON.stringify(next, null, 2), 'utf8');
+  } catch (error) {
+    console.warn('[Prefs] 保存失败', error.message);
+  }
+  return next;
+}
+
+function applyPrefs() {
+  const prefs = readPrefs();
+
+  try {
+    app.setLoginItemSettings({ openAtLogin: !!prefs.autoLaunch });
+  } catch (error) {
+    console.warn('[Prefs] 开机自启设置失败', error.message);
+  }
+
+  try {
+    // 允许锁屏运行：awake 连显示器一起保持，pause 只保证 app 不被挂起
+    const wantedType = prefs.lockRun === 'pause' ? 'prevent-app-suspension' : 'prevent-display-sleep';
+    if (prefs.preventSleep) {
+      if (sleepBlockerId === null || sleepBlockerType !== wantedType) {
+        if (sleepBlockerId !== null) powerSaveBlocker.stop(sleepBlockerId);
+        sleepBlockerId = powerSaveBlocker.start(wantedType);
+        sleepBlockerType = wantedType;
+      }
+    } else if (sleepBlockerId !== null) {
+      powerSaveBlocker.stop(sleepBlockerId);
+      sleepBlockerId = null;
+      sleepBlockerType = null;
+    }
+  } catch (error) {
+    console.warn('[Prefs] 防休眠设置失败', error.message);
+  }
+
+  try {
+    if (prefs.proxyMode === 'system') {
+      session.defaultSession.setProxy({ mode: 'system' });
+    } else if (prefs.proxyUrl) {
+      session.defaultSession.setProxy({ proxyRules: prefs.proxyUrl });
+    } else {
+      session.defaultSession.setProxy({ mode: 'direct' });
+    }
+  } catch (error) {
+    console.warn('[Prefs] 代理设置失败', error.message);
+  }
+}
+
+ipcMain.handle('app-prefs-get', async () => readPrefs());
+
+function applyPrefsPatch(patch) {
+  const next = writePrefs(patch || {});
+  applyPrefs();
+  return next;
+}
+
+ipcMain.handle('app-prefs-set', async (_event, patch) => {
+  return { ok: true, prefs: applyPrefsPatch(patch || {}) };
+});
 
 // ===== 加载日志(落盘到 %LOCALAPPDATA%/JZAI-CoWorker/logs/) =====
 // 解决便携版双击运行 console 输出丢失、"无界面无法观察"的问题。
@@ -39,6 +429,15 @@ console.error = (...a) => { appendLog('error', a); _consoleError(...a); };
 console.warn = (...a) => { appendLog('warn', a); _consoleWarn(...a); };
 process.on('uncaughtException', (e) => console.error('[main] uncaughtException:', e));
 process.on('unhandledRejection', (r) => console.error('[main] unhandledRejection:', r));
+
+
+// 网关状态：记录最近一次状态，页面重载后补发，否则 Ctrl+R 会一直停在「正在启动」
+let currentGatewayStatus = { status: 'starting' };
+function pushGatewayStatus(data) {
+  currentGatewayStatus = data || { status: 'unknown' };
+  // 设置窗口也要知道网关状态：改渠道配置会触发网关重启，那边要显示进度
+  broadcastToWindows('gateway-status', currentGatewayStatus);
+}
 
 // ===== 性能追踪系统 =====
 // 用于分析启动延迟，记录关键阶段的时间戳
@@ -137,8 +536,11 @@ console.log = (...args) => {
 };
 
 console.error = (...args) => {
+  const text = args.join(' ');
   originalError(...args);
-  sendLog(args.join(' '), 'error');
+  // Electron 的 webview 导航被打断（切会话、重载页面时必现）不是真错误，只留文件日志
+  if (/GUEST_VIEW_MANAGER_CALL/.test(text) && /ERR_ABORTED/.test(text)) return;
+  sendLog(text, 'error');
 };
 
 console.warn = (...args) => {
@@ -173,8 +575,8 @@ const getExtensionsPath = () => {
  */
 const BUNDLED_EXTENSIONS = [
   { id: 'jianzhi-bridge', marker: 'plugin.js' },
-  // dingtalk-connector 不再随包分发（19MB，绝大多数用户用不到）。
-  // 绑定钉钉时由 ensureDingtalkPlugin() 按需安装，见 completeDingtalkBinding。
+  // 钉钉 / 飞书插件都不随包分发：需要时由 ensureXxxPlugin() 从平台下载安装。
+  // 见 completeDingtalkBinding / ensureFeishuPlugin。
 ];
 
 // Token 配置文件路径（用于自动激活）
@@ -473,14 +875,28 @@ function needWechatBindFrom(state) {
  * 初始化判定的唯一来源
  * 服务端可达时以服务端为准并刷新缓存；不可达时用本地缓存，二者皆无才视为待绑定
  */
-async function resolveInitState() {
+const INIT_STATE_TTL_MS = 30000;
+let initStateCache = null;
+let initStateAt = 0;
+let initStateLogged = '';
+
+async function resolveInitState(opts) {
+  const force = !!(opts && opts.force);
+  // 5 秒一次的界面刷新没必要每次都打平台接口
+  if (!force && initStateCache && Date.now() - initStateAt < INIT_STATE_TTL_MS) {
+    return initStateCache;
+  }
+
   const persistentToken = readPersistentToken();
   const hasToken = !!(persistentToken && persistentToken.token);
   const hasOpenClawJson = fs.existsSync(getOpenClawJsonPath());
 
   if (!hasToken || !hasOpenClawJson) {
+    const pending = { needEnroll: true, needWechatBind: false, coworkerId: null, assignmentId: null };
+    initStateCache = pending;
+    initStateAt = Date.now();
     console.log('[InitState] 需要激活 hasToken:', hasToken, 'hasOpenClawJson:', hasOpenClawJson);
-    return { needEnroll: true, needWechatBind: false, coworkerId: null, assignmentId: null };
+    return pending;
   }
 
   const serverState = await fetchServerOnboarding(persistentToken.mainUrl, persistentToken.assignmentId);
@@ -495,7 +911,14 @@ async function resolveInitState() {
     onboarding: state || DEFAULT_ONBOARDING,
     serverReachable: !!serverState,
   };
-  console.log('[InitState]', JSON.stringify(initState));
+  initStateCache = initState;
+  initStateAt = Date.now();
+  // 状态没变就不再刷日志，避免每 5 秒一条
+  const brief = JSON.stringify(initState);
+  if (brief !== initStateLogged) {
+    initStateLogged = brief;
+    console.log('[InitState]', brief);
+  }
   return initState;
 }
 
@@ -823,7 +1246,7 @@ function startGateway() {
     console.log('[Gateway] 配置不存在，等待激活...');
     perfMetrics.mark('gateway-need-activation');
     if (mainWindow) {
-      mainWindow.webContents.send('gateway-status', { status: 'need-activation' });
+      pushGatewayStatus({ status: 'need-activation' });
     }
     return;
   }
@@ -862,7 +1285,7 @@ function startGateway() {
     console.error('[Gateway] 未找到 OpenClaw 运行时');
     console.error('[Gateway] 尝试的路径均不存在');
     if (mainWindow) {
-      mainWindow.webContents.send('gateway-status', { status: 'error', message: '未找到 OpenClaw 运行时' });
+      pushGatewayStatus({ status: 'error', message: '未找到 OpenClaw 运行时' });
     }
     return;
   }
@@ -877,7 +1300,7 @@ function startGateway() {
   if (!fs.existsSync(openclawBin)) {
     console.error('[Gateway] 错误: openclaw.mjs 不存在');
     if (mainWindow) {
-      mainWindow.webContents.send('gateway-status', { status: 'error', message: 'OpenClaw 主程序缺失' });
+      pushGatewayStatus({ status: 'error', message: 'OpenClaw 主程序缺失' });
     }
     return;
   }
@@ -947,7 +1370,7 @@ function startGateway() {
     stopReadyProbe();
     console.log(`[Gateway] ${source} → 发送 running`);
     if (mainWindow) {
-      mainWindow.webContents.send('gateway-status', { status: 'running' });
+      pushGatewayStatus({ status: 'running' });
     }
   };
 
@@ -962,7 +1385,7 @@ function startGateway() {
     if (Date.now() > readyDeadline) {
       console.error('[Gateway] 5 分钟内未监听端口，放弃等待');
       if (mainWindow) {
-        mainWindow.webContents.send('gateway-status', {
+        pushGatewayStatus({
           status: 'error',
           reason: 'READY_TIMEOUT',
           message: `Gateway 启动超过 5 分钟仍未监听 ${GATEWAY_PORT} 端口，请查看日志`,
@@ -997,7 +1420,7 @@ function startGateway() {
 
     const runtimeMissing = err.code === 'ENOENT';
     if (mainWindow) {
-      mainWindow.webContents.send('gateway-status', {
+      pushGatewayStatus({
         status: 'error',
         reason: runtimeMissing ? 'RUNTIME_MISSING' : 'SPAWN_FAILED',
         message: runtimeMissing
@@ -1013,7 +1436,7 @@ function startGateway() {
     if (!chunk.includes('CREDENTIAL_FAILURE')) return;
     console.error('[Gateway] bridge 凭据失效，需重新激活');
     if (mainWindow) {
-      mainWindow.webContents.send('gateway-status', {
+      pushGatewayStatus({
         status: 'error',
         reason: 'CREDENTIAL_INVALID',
         message: '主台拒绝了本机凭据（已失效或被吊销），请重新激活 AI 员工',
@@ -1030,11 +1453,16 @@ function startGateway() {
   });
 
   gatewayProcess.stderr.on('data', (data) => {
-    console.error(`[Gateway stderr] ${data}`);
-    if (data.includes('[gateway] ready')) {
+    const text = String(data);
+    // openclaw 和插件大量用 console.error 打正常信息（状态变更、预热超时、SDK 说明），
+    // 全部当错误会让日志面板一片红。按内容判断，真错误才走 error 通道。
+    const looksLikeError = /error|fail|exception|invalid|cannot|denied|refused|crashed|fatal|unhandled/i.test(text);
+    if (looksLikeError) console.error(`[Gateway stderr] ${text}`);
+    else console.log(`[Gateway stderr] ${text}`);
+    if (text.includes('[gateway] ready')) {
       emitRunning('stderr 检测到 ready');
     }
-    detectCredentialFailure(String(data));
+    detectCredentialFailure(text);
   });
 
   gatewayProcess.on('close', (code) => {
@@ -1044,12 +1472,12 @@ function startGateway() {
     stopReadyProbe();
 
     if (mainWindow && !spawnErrorSent) {
-      mainWindow.webContents.send('gateway-status', { status: 'stopped', code });
+      pushGatewayStatus({ status: 'stopped', code });
     }
   });
 
   if (mainWindow) {
-    mainWindow.webContents.send('gateway-status', { status: 'starting' });
+    pushGatewayStatus({ status: 'starting' });
   }
 
   // 启动 TCP 探测；stdout 命中 ready 信号会更早触发 emitRunning。
@@ -1158,7 +1586,17 @@ function createWindow() {
       webviewTag: true,
     },
     icon: path.join(__dirname, 'assets', 'icon.png'),
+    autoHideMenuBar: true,
+    // 系统标题栏让位给外壳顶栏：颜色由 setTitleBarOverlay 跟随主题切换，
+    // 否则 Windows 的「强调色显示在标题栏」会把标题栏染成蓝色/紫色，和界面脱节。
+    titleBarStyle: 'hidden',
+    titleBarOverlay: { color: THEME_COLORS.light.bar, symbolColor: THEME_COLORS.light.symbol, height: 34 },
   });
+
+  // 隐藏系统菜单栏（File / Edit / Help），界面自带所有入口
+  // 仅 setMenuBarVisibility 时按 Alt 仍会浮出，这里直接移除应用菜单
+  Menu.setApplicationMenu(null);
+  mainWindow.setMenuBarVisibility(false);
 
   // 加载品牌壳页面 (P1: 简化版，直接显示 webview)
   const htmlPath = path.join(__dirname, 'renderer', 'index.html');
@@ -1175,6 +1613,10 @@ function createWindow() {
     perfMetrics.mark('load-finish');
     console.log('[renderer] did-finish-load 页面加载完成');
     rendererReady = true; // 标记渲染进程就绪，可以发送IPC消息
+    // 页面重载（Ctrl+R）后补发当前网关状态，否则渲染层收不到 running 会一直卡启动页
+    setTimeout(() => pushGatewayStatus(currentGatewayStatus), 300);
+    // 顶栏按钮点不动的排查手段：命中测试异常时把现场写到 userData，正常不产生文件
+    setTimeout(() => runUiSelfCheck(mainWindow), 10000);
   });
 
   // 添加超时检测：如果10秒内页面仍未加载完成，记录警告
@@ -1236,10 +1678,18 @@ function createWindow() {
   mainWindow.webContents.on('devtools-opened', () => {
     console.log('[main] DevTools opened');
   });
-  // 全局快捷键打开 DevTools
+  // 全局快捷键：F12 调试；Ctrl/Cmd+R 只重载前端（不动网关进程）
   mainWindow.webContents.on('before-input-event', (event, input) => {
+    if (input.type !== 'keyDown') return;
     if (input.key === 'F12' || (input.control && input.shift && input.key === 'I')) {
       mainWindow.webContents.toggleDevTools();
+      return;
+    }
+    if ((input.control || input.meta) && !input.shift && input.key.toLowerCase() === 'r') {
+      // 改样式/渲染层代码后用它，省掉整包重启；网关进程不受影响
+      event.preventDefault();
+      console.log('[Window] Ctrl+R 重载前端');
+      mainWindow.webContents.reloadIgnoringCache();
     }
   });
 
@@ -1247,9 +1697,15 @@ function createWindow() {
     mainWindow = null;
   });
 
-  // 关闭窗口 = 退出应用：before-quit 会同步停掉 gateway/openclaw，
-  // 避免"隐藏到托盘 → 用户以为退出实则后台仍在跑"，也避免多次装包叠出多个 gateway。
-  mainWindow.on('close', () => {
+  // 关闭窗口：按偏好最小化到托盘，否则退出
+  mainWindow.on('close', (event) => {
+    const prefs = readPrefs();
+    if (prefs.trayMinimize && !app.isQuitting && trayEnabled) {
+      event.preventDefault();
+      mainWindow.hide();
+      console.log('[Window] 已最小化到托盘');
+      return;
+    }
     console.log('[Window] 窗口关闭，退出应用');
     app.quit();
   });
@@ -1267,7 +1723,7 @@ function createWindow() {
     if (needsActivation) {
       perfMetrics.mark('activation-need');
       console.log('[PERF] 需要激活');
-      mainWindow.webContents.send('gateway-status', { status: 'need-activation' });
+      pushGatewayStatus({ status: 'need-activation' });
     } else {
       perfMetrics.mark('gateway-start-request');
       // 每次启动都刷新打包插件，OTA 装完的修复才能真正落到 ~/.openclaw/extensions
@@ -1302,7 +1758,7 @@ ipcMain.handle('enroll', async (event, { token, mainUrl, workDir }) => {
       } else {
         console.log('[Enroll] Gateway 已在运行，发送 running 状态');
         if (mainWindow) {
-          mainWindow.webContents.send('gateway-status', { status: 'running' });
+          pushGatewayStatus({ status: 'running' });
         }
       }
     }, 500);
@@ -1359,13 +1815,13 @@ function refreshBundledExtensions() {
 function refreshOneBundledExtension({ id, marker }) {
   const resourcesPath = process.resourcesPath || path.join(__dirname, '..', 'resources');
   const source = path.join(resourcesPath, 'extensions', id);
+  const extensionsDir = getExtensionsPath();
+  fs.mkdirSync(extensionsDir, { recursive: true });
+  const target = path.join(extensionsDir, id);
   if (!fs.existsSync(source)) {
     console.warn(`[Extensions] 打包资源中缺少 ${id}，跳过刷新:`, source);
     return;
   }
-  const extensionsDir = getExtensionsPath();
-  fs.mkdirSync(extensionsDir, { recursive: true });
-  const target = path.join(extensionsDir, id);
 
   // 用入口文件的 mtime + size 做便宜的差异判定
   const srcMarker = path.join(source, marker);
@@ -1461,12 +1917,58 @@ async function installWeChatPlugin(extensionsDir) {
 // ===== 微信登录 =====
 
 let wechatLoginProcess = null;
+// 最近一次二维码：渲染层切换 tab / 重复点击时直接回放，不重复拉起 CLI
+let lastWechatQr = null;
+
+/**
+ * 把微信授权链接渲染成 PNG data URL。
+ * 用 openclaw 自带的 qrcode 库在本地出图：私有化部署常常没有外网，
+ * 走在线二维码服务会在扫码这一步直接失败。
+ */
+let qrCodeLib;
+function getQrCodeLib(openclawDir) {
+  if (qrCodeLib !== undefined) return qrCodeLib;
+  try {
+    qrCodeLib = require(path.join(openclawDir, 'node_modules', 'qrcode'));
+  } catch (err) {
+    console.warn('[WeChat Login] 本地 qrcode 库不可用:', err.message);
+    qrCodeLib = null;
+  }
+  return qrCodeLib;
+}
+
+async function buildWechatQrPayload(openclawDir, qrUrl) {
+  const payload = { qrUrl, qrDataUrl: '' };
+  const lib = getQrCodeLib(openclawDir);
+  if (lib && typeof lib.toDataURL === 'function') {
+    try {
+      payload.qrDataUrl = await lib.toDataURL(qrUrl, {
+        margin: 1,
+        width: 360,
+        color: { dark: '#1A1D26', light: '#FFFFFF' },
+      });
+    } catch (err) {
+      console.warn('[WeChat Login] 二维码本地渲染失败:', err.message);
+    }
+  }
+  lastWechatQr = Object.assign({}, payload, { at: Date.now() });
+  return payload;
+}
 
 /**
  * 执行微信登录（显示二维码）
  * 通过 spawn 执行 openclaw channels login 命令
  */
 ipcMain.handle('wechat-login', async (event) => {
+  // 已有登录进程在等待扫码：回放最近的二维码，避免重复 spawn
+  if (wechatLoginProcess && !wechatLoginProcess.killed) {
+    console.log('[WeChat Login] 已有登录进程，回放二维码');
+    if (lastWechatQr && mainWindow && mainWindow.webContents) {
+      broadcastToWindows('wechat-login-qrcode', lastWechatQr);
+    }
+    return { success: true, reused: true };
+  }
+
   // 检查 Gateway 是否运行
   if (!gatewayProcess || gatewayProcess.killed) {
     console.error('[WeChat Login] Gateway 未运行');
@@ -1533,13 +2035,15 @@ ipcMain.handle('wechat-login', async (event) => {
             console.log('[WeChat Login] 发现二维码链接:', url);
             qrCodeData = url;
 
-            // 发送二维码链接到渲染进程（在渲染进程中使用 CDN 生成二维码）
+            // 发送二维码到渲染进程（优先本地渲染的 data URL，失败再退回链接）
             if (!qrCodeSent) {
               qrCodeSent = true;
-              console.log('[WeChat Login] 发送二维码链接到渲染进程');
-              if (mainWindow && mainWindow.webContents) {
-                mainWindow.webContents.send('wechat-login-qrcode', { qrUrl: url });
-              }
+              buildWechatQrPayload(openclawDir, url).then((payload) => {
+                console.log('[WeChat Login] 发送二维码到渲染进程');
+                if (mainWindow && mainWindow.webContents) {
+                  broadcastToWindows('wechat-login-qrcode', payload);
+                }
+              });
             }
             break;
           }
@@ -1560,6 +2064,7 @@ ipcMain.handle('wechat-login', async (event) => {
     wechatLoginProcess.on('close', (code) => {
       console.log(`[WeChat Login] 进程退出，code: ${code}`);
       wechatLoginProcess = null;
+      lastWechatQr = null;
 
       const bound = loginSuccess || code === 0;
       // 主进程侧先落状态，不依赖渲染进程存活
@@ -1569,9 +2074,9 @@ ipcMain.handle('wechat-login', async (event) => {
 
       if (mainWindow && mainWindow.webContents) {
         if (bound) {
-          mainWindow.webContents.send('wechat-login-success', {});
+          broadcastToWindows('wechat-login-success', {});
         } else {
-          mainWindow.webContents.send('wechat-login-error', { error: '登录未完成或超时' });
+          broadcastToWindows('wechat-login-error', { error: '登录未完成或超时' });
         }
       }
     });
@@ -1588,7 +2093,7 @@ ipcMain.handle('wechat-login', async (event) => {
         });
 
         if (mainWindow && mainWindow.webContents) {
-          mainWindow.webContents.send('wechat-login-timeout', {});
+          broadcastToWindows('wechat-login-timeout', {});
         }
       }
     }, 5 * 60 * 1000);
@@ -1610,6 +2115,7 @@ ipcMain.handle('wechat-login-cancel', async () => {
     wechatLoginProcess.kill();
     wechatLoginProcess = null;
   }
+  lastWechatQr = null;
   // 无论是否有进程在跑都记录跳过，否则下次启动会重复引导
   // 本地缓存是同步写入的，服务端推送不阻塞界面
   recordWechatState(false).catch(err => {
@@ -1663,7 +2169,48 @@ async function dingtalkRegistrationPost(pathname, body, signal) {
  * 把钉钉通道配置写到平台（唯一真源）。
  * 故意不写本地 openclaw.json：那份会被 jianzhi-bridge 的配置热更新整份覆盖。
  */
+async function putChannelConfig(channelId, body) {
+  const axios = require('axios');
+  const persisted = readPersistentToken();
+
+  if (!persisted || !persisted.token) {
+    throw new Error('未找到 CoWorker 凭据，请重新激活客户端');
+  }
+  if (isLegacyJwtToken(persisted.token)) {
+    throw new Error('本地凭据已失效，请重新激活客户端');
+  }
+
+  const mainUrl = String(persisted.mainUrl || '').replace(/\/+$/, '');
+  if (!mainUrl) {
+    throw new Error('未找到服务器地址，请重新激活客户端');
+  }
+
+  const url = `${mainUrl}/api/cw/config/channel/${encodeURIComponent(channelId)}`;
+  try {
+    const response = await axios.put(url, body, {
+      timeout: 15000,
+      headers: {
+        Authorization: `Bearer ${persisted.token}`,
+        'Content-Type': 'application/json',
+      },
+    });
+    return response.data || {};
+  } catch (error) {
+    const apiMessage = error.response && error.response.data && error.response.data.message;
+    throw new Error(apiMessage || error.message || '保存钉钉通道配置失败');
+  }
+}
+
 async function putDingtalkChannelConfig(body) {
+  return putChannelConfig('dingtalk-connector', body);
+}
+
+/**
+ * 读取平台已保存的钉钉通道配置（凭据为脱敏值）。
+ * 平台 GET /api/cw/config/channel/:channelId 只返回 clientId / clientSecret 的掩码，
+ * 明文永不下发，界面只能显示"已设置"与首尾各 4 位。
+ */
+async function getDingtalkChannelConfig() {
   const axios = require('axios');
   const persisted = readPersistentToken();
 
@@ -1681,23 +2228,19 @@ async function putDingtalkChannelConfig(body) {
 
   const url = `${mainUrl}/api/cw/config/channel/dingtalk-connector`;
   try {
-    const response = await axios.put(url, body, {
+    const response = await axios.get(url, {
       timeout: 15000,
-      headers: {
-        Authorization: `Bearer ${persisted.token}`,
-        'Content-Type': 'application/json',
-      },
+      headers: { Authorization: `Bearer ${persisted.token}` },
     });
     return response.data || {};
   } catch (error) {
     const apiMessage = error.response && error.response.data && error.response.data.message;
-    throw new Error(apiMessage || error.message || '保存钉钉通道配置失败');
+    throw new Error(apiMessage || error.message || '读取钉钉通道配置失败');
   }
 }
 
 /** 钉钉通道是否已配置过（决定启动时要不要补装插件） */
-function isDingtalkChannelConfigured() {
-  try {
+function isDingtalkChannelConfigured() {  try {
     const p = getOpenClawJsonPath();
     if (!fs.existsSync(p)) return false;
     const cfg = JSON.parse(fs.readFileSync(p, 'utf8'));
@@ -1833,6 +2376,148 @@ async function ensureDingtalkPlugin() {
 
   throw new Error('钉钉插件安装失败：' + (lastErr?.message || '未知错误'));
 }
+
+/** 现场可改的飞书插件来源：<userData>/feishu-plugin.json 里的 {"url": "..."} */
+function feishuPluginConfigUrl() {
+  try {
+    const p = path.join(app.getPath('userData'), 'feishu-plugin.json');
+    if (!fs.existsSync(p)) return '';
+    const cfg = JSON.parse(fs.readFileSync(p, 'utf8'));
+    return String((cfg && cfg.url) || '').trim();
+  } catch (err) {
+    console.warn('[Feishu] 读取 feishu-plugin.json 失败:', err.message);
+    return '';
+  }
+}
+
+function isFeishuPluginInstalled() {
+  return fs.existsSync(path.join(getExtensionsPath(), 'openclaw-lark', 'index.js'));
+}
+
+/**
+ * 飞书渠道插件按需安装（不随安装包分发）：
+ * 用户第一次用到飞书时从平台下载 tar.gz，解压到 ~/.openclaw/extensions。
+ * 来源优先级：FEISHU_PLUGIN_URL → feishu-plugin.json → <mainUrl>/plugins/openclaw-lark.tar.gz
+ */
+async function ensureFeishuPlugin() {
+  const extensionsDir = getExtensionsPath();
+  const target = path.join(extensionsDir, 'openclaw-lark');
+  const marker = path.join(target, 'index.js');
+  if (fs.existsSync(marker)) return true;
+
+  const seen = new Set();
+  const sources = [];
+  const push = (kind, value) => {
+    const v = String(value || '').trim();
+    if (!v || seen.has(v)) return;
+    seen.add(v);
+    sources.push({ kind, value: v });
+  };
+  push('url', process.env.FEISHU_PLUGIN_URL || '');
+  push('url', feishuPluginConfigUrl());
+  const pt = readPersistentToken();
+  const mainUrl = String((pt && pt.mainUrl) || '').replace(/\/+$/, '');
+  if (mainUrl) push('url', `${mainUrl}/plugins/openclaw-lark.tar.gz`);
+
+  if (!sources.length) {
+    throw new Error('没有可用的飞书插件下载地址：请激活客户端，或配置 FEISHU_PLUGIN_URL');
+  }
+
+  fs.mkdirSync(extensionsDir, { recursive: true });
+  let lastErr = null;
+  for (const src of sources) {
+    let tmpTar = null;
+    try {
+      console.log('[Feishu] 下载插件:', src.value);
+      tmpTar = path.join(app.getPath('temp'), `openclaw-lark-${Date.now()}.tar.gz`);
+      await downloadToFile(src.value, tmpTar);
+      await extractTarGz(tmpTar, extensionsDir);
+      if (!fs.existsSync(marker)) throw new Error('解压后未找到 openclaw-lark/index.js，压缩包结构不对');
+      console.log('[Feishu] 插件安装完成');
+      return true;
+    } catch (err) {
+      lastErr = err;
+      console.error('[Feishu] 插件安装失败:', src.value, err.message);
+      try { fs.rmSync(target, { recursive: true, force: true }); } catch (_) {}
+    } finally {
+      if (tmpTar) { try { fs.rmSync(tmpTar, { force: true }); } catch (_) {} }
+    }
+  }
+  throw new Error('飞书插件安装失败：' + (lastErr?.message || '未知错误'));
+}
+
+ipcMain.handle('feishu-plugin-status', async () => {
+  return { ok: true, installed: isFeishuPluginInstalled() };
+});
+
+ipcMain.handle('ensure-feishu-plugin', async () => {
+  try {
+    await ensureFeishuPlugin();
+    return { ok: true, installed: true };
+  } catch (error) {
+    return { ok: false, installed: false, error: error.message };
+  }
+});
+
+/**
+ * 连接前先验一把钉钉凭据：拿 accessToken 能拿到才算配对成功。
+ * 只做校验，不落盘，配置由渲染层在成功后写入。
+ */
+/**
+ * 读取「荐智平台」上该员工已安装的技能。
+ * 走 /api/cw/skills，用 CoWorker 的 jw_ token，和网关连平台同一套凭证。
+ */
+ipcMain.handle('fetch-cw-skills', async () => {
+  const axios = require('axios');
+  const tk = readPersistentToken();
+  if (!tk || !tk.token || !tk.mainUrl) {
+    return { ok: false, error: '尚未激活，读不到平台技能' };
+  }
+  try {
+    const base = String(tk.mainUrl).replace(/\/+$/, '');
+    const res = await axios.get(base + '/api/cw/skills', {
+      headers: { Authorization: 'Bearer ' + tk.token },
+      timeout: 12000,
+    });
+    const list = (res.data && res.data.skills) || [];
+    console.log('[Skills] 平台技能数:', list.length);
+    return { ok: true, skills: list };
+  } catch (error) {
+    const body = error.response && error.response.data;
+    const msg = (body && (body.message || body.error)) || error.message;
+    console.warn('[Skills] 读取平台技能失败:', msg);
+    return { ok: false, error: msg };
+  }
+});
+
+ipcMain.handle('test-dingtalk-auth', async (_event, payload) => {
+  const axios = require('axios');
+  const appKey = String((payload && payload.clientId) || '').trim();
+  const appSecret = String((payload && payload.clientSecret) || '').trim();
+  if (!appKey || !appSecret) {
+    return { ok: false, error: '请填写 App Key 和 App Secret' };
+  }
+  try {
+    const res = await axios.post('https://api.dingtalk.com/v1.0/oauth2/accessToken', {
+      appKey,
+      appSecret,
+    }, { timeout: 10000 });
+    if (res.data && res.data.accessToken) {
+      console.log('[DingTalk] 凭据校验通过');
+      return { ok: true };
+    }
+    return { ok: false, error: '钉钉没有返回 accessToken' };
+  } catch (error) {
+    const body = error.response && error.response.data;
+    const msg = body
+      ? (body.message || body.code || JSON.stringify(body))
+      : (error.code === 'ENOTFOUND' || error.code === 'ECONNREFUSED'
+        ? '无法连接钉钉开放平台，请检查网络'
+        : error.message);
+    console.warn('[DingTalk] 凭据校验失败:', msg);
+    return { ok: false, error: msg };
+  }
+});
 
 /** init → begin → 推送二维码，轮询在后台继续 */
 
@@ -2061,6 +2746,17 @@ ipcMain.handle('dingtalk-unbind', async () => {
   }
 });
 
+// IPC: 读取已绑定的钉钉通道配置（脱敏）
+ipcMain.handle('dingtalk-config-get', async () => {
+  try {
+    const data = await getDingtalkChannelConfig();
+    return { success: true, ...data };
+  } catch (error) {
+    console.error('[DingTalk] 读取通道配置失败:', error.message);
+    return { success: false, error: error.message };
+  }
+});
+
 // IPC: 获取当前 Gateway token（用于 Control UI 自动认证）
 // 返回本次启动生成的 Gateway 认证 token
 ipcMain.handle('get-gateway-token', async () => {
@@ -2072,9 +2768,43 @@ ipcMain.handle('get-gateway-token', async () => {
   };
 });
 
+// IPC: 窗口外观跟随客户端的主题选择（影响 Windows 原生标题栏 / 系统控件配色）
+ipcMain.handle('set-native-theme', async (_event, payload) => {
+  const mode = typeof payload === 'string' ? payload : (payload && payload.mode) || 'system';
+  try {
+    nativeTheme.themeSource = mode === 'dark' ? 'dark' : mode === 'light' ? 'light' : 'system';
+    const wantsDark = typeof payload === 'object' && payload && typeof payload.dark === 'boolean'
+      ? payload.dark
+      : nativeTheme.shouldUseDarkColors;
+    const colors = wantsDark ? THEME_COLORS.dark : THEME_COLORS.light;
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.setTitleBarOverlay({ color: colors.bar, symbolColor: colors.symbol, height: 34 });
+    }
+    return { ok: true, themeSource: nativeTheme.themeSource, dark: wantsDark };
+  } catch (error) {
+    return { ok: false, error: error.message };
+  }
+});
+
+
+// IPC: 导出控制台真实 DOM，供我们改原生 UI 时对结构（一次性诊断）
+ipcMain.handle('write-console-dom', async (_event, payload) => {
+  try {
+    const dir = app.getPath('userData');
+    const map = { settings: 'console-settings.html', metrics: 'console-metrics.json' };
+    const file = path.join(dir, (payload && map[payload.name]) || 'console-shell.html');
+    fs.writeFileSync(file, String((payload && payload.html) || ''), 'utf8');
+    console.log('[DOM Dump]', file, (payload && payload.size) || 0);
+    return { ok: true, file };
+  } catch (error) {
+    return { ok: false, error: error.message };
+  }
+});
+
+
 // IPC: 初始化判定的唯一入口
-ipcMain.handle('get-init-state', async () => {
-  return resolveInitState();
+ipcMain.handle('get-init-state', async (_event, opts) => {
+  return resolveInitState(opts);
 });
 
 // IPC: 手动补记微信绑定状态
@@ -2203,6 +2933,128 @@ ipcMain.handle('export-logs', async (event, rendererLogs = []) => {
 });
 
 // IPC: 选择工作目录（Windows原生对话框）
+// IPC: 修改 AI 员工工作目录（改 openclaw.json，改前备份）
+ipcMain.handle('set-workspace', async (_event, payload) => {
+  try {
+    const dir = payload && payload.dir;
+    if (!dir) return { ok: false, error: '缺少目录' };
+    const cfgPath = getOpenClawJsonPath();
+    const backup = `${cfgPath}.bak-workdir-${Date.now()}`;
+    fs.copyFileSync(cfgPath, backup);
+    const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+    cfg.agents = cfg.agents || {};
+    cfg.agents.defaults = cfg.agents.defaults || {};
+    cfg.agents.defaults.workspace = dir;
+    fs.writeFileSync(cfgPath, JSON.stringify(cfg, null, 2), 'utf8');
+    console.log('[Workspace] 已更新:', dir, '备份:', path.basename(backup));
+    return { ok: true, backup: path.basename(backup) };
+  } catch (error) {
+    return { ok: false, error: error.message };
+  }
+});
+
+/**
+ * 设置窗口：独立 BrowserWindow，不再作为主窗口里的弹窗。
+ * 单例复用；重复打开只做聚焦并切面板，避免开出一堆窗口。
+ */
+let settingsWindow = null;
+
+function openSettingsWindow(panel) {
+  const target = String(panel || 'general').replace(/[^a-z-]/g, '') || 'general';
+
+  if (settingsWindow && !settingsWindow.isDestroyed()) {
+    settingsWindow.show();
+    settingsWindow.focus();
+    if (settingsWindow.webContents) {
+      settingsWindow.webContents.send('settings-select-panel', target);
+    }
+    return { ok: true, reused: true };
+  }
+
+  settingsWindow = new BrowserWindow({
+    width: 880,
+    height: 640,
+    minWidth: 760,
+    minHeight: 560,
+    title: '设置 · 荐智 CoWorker',
+    icon: path.join(__dirname, 'assets', 'icon.png'),
+    autoHideMenuBar: true,
+    backgroundColor: '#F7F7F5',
+    show: false,
+    // 和主窗口一致：去掉系统标题栏（否则 Windows 会按强调色把标题栏染成紫色），
+    // 改用自绘顶栏 + 窗口控件覆盖层
+    titleBarStyle: 'hidden',
+    titleBarOverlay: { color: THEME_COLORS.light.bar, symbolColor: THEME_COLORS.light.symbol, height: 34 },
+    webPreferences: {
+      nodeIntegration: true,
+      contextIsolation: false,
+      webviewTag: false,
+    },
+  });
+
+  settingsWindow.once('ready-to-show', () => {
+    if (!settingsWindow || settingsWindow.isDestroyed()) return;
+    const colors = nativeTheme.shouldUseDarkColors ? THEME_COLORS.dark : THEME_COLORS.light;
+    try {
+      settingsWindow.setTitleBarOverlay({ color: colors.bar, symbolColor: colors.symbol, height: 34 });
+    } catch (e) { /* 旧版本没有该 API 时忽略 */ }
+    settingsWindow.show();
+  });
+
+  settingsWindow.on('closed', () => {
+    settingsWindow = null;
+  });
+
+  settingsWindow.loadFile(path.join(__dirname, 'renderer', 'settings.html'), { hash: target });
+  return { ok: true };
+}
+
+ipcMain.handle('open-settings-window', (_event, payload) => {
+  try {
+    return openSettingsWindow(payload && payload.panel);
+  } catch (error) {
+    console.error('[Settings] 打开失败:', error);
+    return { ok: false, error: error.message };
+  }
+});
+
+// 设置窗口把状态变更回传给主窗口（主题/字号/偏好/菜单）
+// 设置窗口自己的深浅色状态回传：窗口控件覆盖层的颜色要跟着它走
+ipcMain.handle('settings-window-theme', (_event, payload) => {
+  if (!settingsWindow || settingsWindow.isDestroyed()) return { ok: false };
+  const colors = (payload && payload.dark) ? THEME_COLORS.dark : THEME_COLORS.light;
+  try {
+    settingsWindow.setTitleBarOverlay({ color: colors.bar, symbolColor: colors.symbol, height: 34 });
+  } catch (e) { /* ignore */ }
+  return { ok: true };
+});
+
+ipcMain.handle('settings-changed', (_event, payload) => {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('settings-changed', payload || {});
+  }
+  return { ok: true };
+});
+
+// 设置窗口请求主窗口做某个动作（打开渠道绑定、日志、控制台）
+ipcMain.handle('settings-open-channel', (_event, payload) => {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('settings-open-channel', payload || {});
+  }
+  return { ok: true };
+});
+
+// IPC: 读 OpenClaw 运行时版本（设置中心「关于」用）
+ipcMain.handle('runtime-version', async () => {
+  try {
+    const pkgPath = path.join(__dirname, '..', 'openclaw', 'package.json');
+    const info = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
+    return { ok: true, version: info.version || '' };
+  } catch (error) {
+    return { ok: false, version: '', error: error.message };
+  }
+});
+
 ipcMain.handle('select-workdir', async () => {
   try {
     const { dialog } = require('electron');
@@ -2238,11 +3090,97 @@ ipcMain.handle('select-workdir', async () => {
 
 // ===== 应用生命周期 =====
 
+/**
+ * 监听本地会话 transcript：控制台发完消息就落盘，
+ * 这里立刻通知渲染层刷新侧栏，不用等轮询。
+ */
+let sessionWatchTimer = null;
+function watchSessionTranscripts() {
+  try {
+    const dir = path.join(app.getPath('home'), '.openclaw', 'agents', 'main', 'sessions');
+    if (!fs.existsSync(dir)) return;
+    fs.watch(dir, (_event, filename) => {
+      const name = String(filename || '');
+      if (!name.endsWith('.jsonl') && name !== 'sessions.json') return;
+      if (sessionWatchTimer) clearTimeout(sessionWatchTimer);
+      // transcript 是流式写入，每个 chunk 都会触发事件；300ms 合并一次够用
+      sessionWatchTimer = setTimeout(() => {
+        BrowserWindow.getAllWindows().forEach((w) => {
+          try { w.webContents.send('sessions-changed'); } catch (e) { /* 窗口已关 */ }
+        });
+      }, 300);
+    });
+    console.log('[Sessions] 已监听会话目录:', dir);
+  } catch (error) {
+    console.warn('[Sessions] 监听会话目录失败:', error.message);
+  }
+}
+
 app.whenReady().then(() => {
   perfMetrics.mark('when-ready');
   console.log('[main] whenReady fired');
   perfMetrics.measure('startup-to-ready', 'app-start', 'when-ready');
   cleanupStaleCredentials();
+
+  // 控制台产物补丁：升级后自动补回
+  applyConsolePatches();
+
+  // 应用用户偏好：开机自启 / 防休眠 / 代理
+  applyPrefs();
+
+  // 链接打开方式：对话里的外链按设置交给系统浏览器或拦在本窗口
+  app.on('web-contents-created', (_event, contents) => {
+    if (contents.getType() !== 'webview') return;
+
+    // 用户点进对话区（webview 是独立渲染进程，外层收不到 click）：
+    // 通知外壳收起弹层，等价于「失焦消失」
+    // 兜底：如果注入按钮用的是 location.href 而不是 window.open
+    contents.on('will-navigate', (event, url) => {
+      if (!url.startsWith('jzai://')) return;
+      event.preventDefault();
+      const action = url.slice('jzai://'.length).split(/[?#]/)[0];
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('console-action', action);
+      }
+    });
+
+    contents.on('focus', () => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('webview-focus');
+      }
+    });
+    contents.setWindowOpenHandler(({ url }) => {
+      // 注入到控制台侧栏里的按钮，用 jzai:// 动作回传点击
+      if (url.startsWith('jzai://pref/')) {
+        const parts = url.slice('jzai://'.length).split('/');
+        const key = (parts[1] || '').trim();
+        const value = parts[2] === '1';
+        if (key) applyPrefsPatch({ [key]: value });
+        return { action: 'deny' };
+      }
+      if (url.startsWith('jzai://proxy/')) {
+        const raw = decodeURIComponent(url.slice('jzai://proxy/'.length));
+        applyPrefsPatch(raw ? { proxyUrl: raw, proxyMode: 'custom' } : { proxyUrl: '', proxyMode: 'direct' });
+        return { action: 'deny' };
+      }
+      if (url.startsWith('jzai://')) {
+        const action = url.slice('jzai://'.length).split(/[?#]/)[0];
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send('console-action', action);
+        }
+        return { action: 'deny' };
+      }
+      const mode = readPrefs().linkMode || 'smart';
+      if (/^https?:/i.test(url)) {
+        if (mode === 'system') {
+          try { shell.openExternal(url); } catch (error) { /* ignore */ }
+          return { action: 'deny' };
+        }
+        if (mode === 'inapp') return { action: 'deny' };
+      }
+      return { action: 'allow' };
+    });
+  });
 
   // 启动快照：把本地关键文件状态一次性落盘，便于客户环境远程诊断
   try {
@@ -2277,6 +3215,7 @@ app.whenReady().then(() => {
   registerProtocol();
   createWindow();
   createTray();
+  watchSessionTranscripts();
 
   // 检查并执行自动激活
   if (hasTokenConfig()) {
@@ -2305,6 +3244,13 @@ app.whenReady().then(() => {
 
   // 处理 deep link (Windows)
   app.on('second-instance', (e, cmdLine) => {
+    // 已有实例在跑（常见于「最小化到托盘」后再双击图标）：拉回窗口，不要重开一份
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      if (!mainWindow.isVisible()) mainWindow.show();
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.focus();
+      console.log('[Window] 第二个实例被拦截，已恢复已有窗口');
+    }
     for (const arg of cmdLine) {
       if (arg.startsWith(`${PROTOCOL_SCHEME}://`)) {
         const url = new URL(arg);
@@ -2323,6 +3269,133 @@ app.on('window-all-closed', () => {
     app.quit();
   }
 });
+
+/**
+ * 控制台产物补丁：启动时按清单打补丁（CSS 追加 / JS 文本替换），幂等。
+ * OpenClaw 整包升级会把这些产物换回原版，所以每次启动都要检查一遍。
+ * 锚点找不到或出现次数不符就跳过，宁可保持原样也不改坏页面。
+ */
+/**
+ * 顶栏按钮 / 侧栏折叠的现场取证。
+ * 每次启动写一份到 userData/ui-diag.json：顶栏按钮的命中测试、webview 就绪标记、
+ * 以及控制台内 .shell 的 class 与 .shell-nav 的计算样式。
+ */
+function runUiSelfCheck(win) {
+  if (!win || win.isDestroyed()) return;
+  const probe = `(async () => {
+    const wv = document.getElementById('gatewayWebview');
+    const rectOf = (el) => {
+      const b = el.getBoundingClientRect();
+      return [Math.round(b.x), Math.round(b.y), Math.round(b.width), Math.round(b.height)];
+    };
+    const out = {
+      dpr: window.devicePixelRatio,
+      inner: [innerWidth, innerHeight],
+      ready: !!(wv && wv.__jzReady),
+      wvUrl: wv && wv.getURL ? wv.getURL() : '',
+      sideCollapsed: localStorage.getItem('cw.sideCollapsed'),
+      issues: []
+    };
+    ['.topbar', '.tb-sp'].forEach((sel) => {
+      const el = document.querySelector(sel);
+      if (el) out[sel] = rectOf(el);
+    });
+    ['btnCollapse', 'btnSearch', 'btnFilter', 'btnTopLog'].forEach((id) => {
+      const el = document.getElementById(id);
+      if (!el) { out.issues.push(id + ':missing'); return; }
+      const b = el.getBoundingClientRect();
+      const hit = document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2);
+      if (!hit || !(hit === el || el.contains(hit))) {
+        out.issues.push(id + ':hit=' + (hit ? (hit.id || hit.tagName) : 'null'));
+      }
+    });
+    try {
+      if (wv && wv.__jzReady) {
+        out.guest = await wv.executeJavaScript("(function(){var s=document.querySelector('.shell');var n=document.querySelector('.shell-nav');var cs=n?getComputedStyle(n):null;return {shell:s?Array.from(s.classList).join(' '):'NO_SHELL',nav:cs?[cs.display,cs.width,cs.pointerEvents].join('|'):'NO_NAV'};})()");
+      }
+    } catch (e) {
+      out.guestErr = String((e && e.message) || e);
+    }
+    return out;
+  })()`;
+  win.webContents.executeJavaScript(probe).then((info) => {
+    try {
+      const file = path.join(app.getPath('userData'), 'ui-diag.json');
+      fs.writeFileSync(file, JSON.stringify(info, null, 2), 'utf8');
+      console.log('[UI自检]', JSON.stringify(info));
+    } catch (err) {
+      console.warn('[UI自检] 写入失败:', err.message);
+    }
+  }).catch(() => {});
+}
+
+function applyConsolePatches() {
+  try {
+    const assetsDir = path.join(__dirname, '..', 'openclaw', 'dist', 'control-ui', 'assets');
+    const manifestPath = path.join(__dirname, 'renderer', 'console-patches.json');
+    if (!fs.existsSync(assetsDir) || !fs.existsSync(manifestPath)) return;
+    const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+    const list = Array.isArray(manifest.patches) ? manifest.patches : [];
+    const files = fs.readdirSync(assetsDir);
+
+    for (const patch of list) {
+      if (!patch || !patch.glob) continue;
+      const re = new RegExp(patch.glob);
+      const targets = files.filter((f) => re.test(f));
+
+      for (const name of targets) {
+        const full = path.join(assetsDir, name);
+        let raw;
+        try {
+          raw = fs.readFileSync(full, 'utf8');
+        } catch (error) {
+          continue;
+        }
+        const backup = `${full}.bak-jz`;
+
+        if (patch.kind === 'append') {
+          const src = path.join(__dirname, 'renderer', patch.file || '');
+          if (!fs.existsSync(src)) {
+            console.warn('[Patch] 缺少内容文件，跳过', patch.id, src);
+            continue;
+          }
+          const body = fs.readFileSync(src, 'utf8').trim();
+          // 幂等覆盖：已有 marker 就用最新内容替换 marker 之后的整段。
+          // 只判断「有 marker 就跳过」会导致改了 console-skin.css 重启也不生效。
+          const at = raw.indexOf(patch.marker);
+          const head = at >= 0 ? raw.slice(0, at) : raw.replace(/\s*$/, '') + '\n';
+          const next = head + patch.marker + '\n' + body + '\n';
+          // 换行差异不算内容变化，否则每次启动都会重写一遍
+          const norm = (s) => s.replace(/\r\n/g, '\n');
+          if (norm(next) === norm(raw)) continue;
+          if (!fs.existsSync(backup)) fs.copyFileSync(full, backup);
+          fs.writeFileSync(full, next, 'utf8');
+          console.log('[Patch] 已写入', patch.id, '->', name, at >= 0 ? '(更新)' : '(追加)');
+          continue;
+        }
+
+        if (patch.kind === 'replace') {
+          if (!patch.find || typeof patch.replace !== 'string') continue;
+          if (!raw.includes(patch.find)) {
+            // 已经替换过就静默跳过；从未命中则记录，提示上游可能改名
+            if (!raw.includes(patch.replace)) console.warn('[Patch] 锚点缺失，跳过', patch.id, name);
+            continue;
+          }
+          const count = raw.split(patch.find).length - 1;
+          if (patch.expect && count !== patch.expect) {
+            console.warn('[Patch] 锚点次数不符，跳过', patch.id, name, 'count=' + count);
+            continue;
+          }
+          if (!fs.existsSync(backup)) fs.copyFileSync(full, backup);
+          fs.writeFileSync(full, raw.split(patch.find).join(patch.replace), 'utf8');
+          console.log('[Patch] 已替换', patch.id, '->', name, 'x' + count);
+        }
+      }
+    }
+  } catch (error) {
+    console.warn('[Patch] 执行失败:', error.message);
+  }
+}
 
 let quitting = false;
 app.on('before-quit', (event) => {

@@ -1,0 +1,441 @@
+/* 原生侧栏按手绘版的样子重排：品牌 / 新建任务 / 导航 / 会话列表 / 底栏 */
+
+    /* 控制台自己的顶栏与品牌区的搜索、折叠按钮都收掉 */
+    .topbar { display: none !important; }
+    .sidebar-brand__actions { display: none !important; }
+
+    .shell { --shell-topbar-height: 0px !important; }
+
+    /* 侧栏容器 */
+    .shell-nav, .sidebar {
+      background: #F4F4EF !important;
+      border-right: 1px solid #E6E6DE !important;
+    }
+    .sidebar-shell { padding: 8px 9px 6px !important; }
+    .sidebar { padding: 0 !important; }
+
+    /* 品牌 */
+    .sidebar-brand {
+      padding: 8px 6px 10px !important;
+      align-items: center !important;
+      gap: 10px !important;
+    }
+    .sidebar-brand__logo { width: 26px !important; height: 26px !important; border-radius: 7px; }
+    .sidebar-brand__title {
+      font-size: 14px !important;
+      font-weight: 600 !important;
+      color: #1A1D26 !important;
+      line-height: 1.3 !important;
+    }
+    .jz-brand-sub {
+      font-size: 11px;
+      color: #8A8F98;
+      line-height: 1.4;
+      display: flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .jz-brand-sub i {
+      width: 6px; height: 6px; border-radius: 50%; background: #E8641A; display: inline-block;
+    }
+
+    /* 新建任务：整宽描边按钮 */
+    .sidebar-new-session {
+      width: 100% !important;
+      height: 36px !important;
+      margin: 2px 0 10px !important;
+      border: 1px solid #E0E0D8 !important;
+      border-radius: 9px !important;
+      background: transparent !important;
+      color: #1A1D26 !important;
+      font-size: 13px !important;
+      display: flex !important;
+      align-items: center !important;
+      justify-content: flex-start !important;
+      gap: 8px !important;
+      padding: 0 11px !important;
+    }
+    .sidebar-new-session:hover { background: #FFFFFF !important; }
+
+    /* 导航 */
+    .sidebar-nav { padding: 0 !important; }
+    .nav-item {
+      height: 34px !important;
+      border-radius: 8px !important;
+      padding: 0 9px !important;
+      font-size: 13px !important;
+      color: #3A3D45 !important;
+      gap: 9px !important;
+    }
+    .nav-item:hover { background: #EFEFE8 !important; }
+    .nav-item--active {
+      background: #FFFFFF !important;
+      color: #1A1D26 !important;
+      box-shadow: inset 0 0 0 1px #E6E6DE !important;
+    }
+    .nav-item__icon { color: #6B7078 !important; }
+
+    /* 分组标题 */
+    .sidebar-recent-sessions__head,
+    .nav-section__label {
+      font-size: 11px !important;
+      color: #8A8F98 !important;
+      padding: 8px 9px 3px !important;
+    }
+
+    /* 会话行 */
+    .sidebar-recent-session { margin: 0 !important; }
+    .sidebar-recent-session__link {
+      height: 32px !important;
+      border-radius: 8px !important;
+      padding: 0 9px !important;
+      font-size: 12.5px !important;
+      color: #3A3D45 !important;
+    }
+    .sidebar-recent-session__link:hover { background: #EFEFE8 !important; }
+    .sidebar-recent-session--active .sidebar-recent-session__link {
+      background: #FFFFFF !important;
+      color: #1A1D26 !important;
+      box-shadow: inset 0 0 0 1px #E6E6DE !important;
+    }
+    .sidebar-recent-session__name { font-size: 12.5px !important; }
+    .session-row-aside { font-size: 11px !important; color: #8A8F98 !important; }
+
+    /* 所有会话 */
+    .sidebar-recent-sessions__all {
+      font-size: 12.5px !important;
+      color: #3A3D45 !important;
+      padding: 8px 9px !important;
+      border-radius: 8px !important;
+    }
+    .sidebar-recent-sessions__all:hover { background: #EFEFE8 !important; }
+
+    /* 底栏 */
+    .sidebar-footer-bar {
+      border-top: 1px solid #E6E6DE !important;
+      padding: 6px 8px !important;
+      gap: 2px !important;
+    }
+    .sidebar-footer-icon {
+      width: 28px !important; height: 28px !important;
+      border-radius: 7px !important;
+      color: #6B7078 !important;
+    }
+    .sidebar-footer-icon:hover { background: rgba(0,0,0,.05) !important; color: #1A1D26 !important; }
+
+    
+    /* ---------- 设置页：按外壳的设计语言重排 ---------- */
+    .content { background: #F7F7F5 !important; }
+    .content-header { padding: 20px 28px 10px !important; display: flex; align-items: center; gap: 12px; }
+    .content-header .page-title { font-size: 19px !important; font-weight: 600 !important; letter-spacing: 0; color: #1A1D26 !important; }
+    .content-header .page-sub { font-size: 12px !important; color: #8A8F98 !important; }
+    .settings-workspace {
+      display: grid !important;
+      grid-template-columns: 196px minmax(0, 1fr) !important;
+      gap: 20px !important;
+      padding: 8px 28px 28px !important;
+      align-items: start !important;
+    }
+    .settings-section-nav {
+      position: sticky; top: 0; display: flex; flex-direction: column; gap: 2px;
+      background: transparent !important; border: 0 !important; padding: 0 !important;
+    }
+    .settings-section-nav__item {
+      display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 10px !important;
+      border-radius: 8px !important; font-size: 12.5px !important; color: #3A3D45 !important;
+    }
+    .settings-section-nav__item:hover { background: #EFEFE8 !important; }
+    .settings-section-nav__item--active,
+    .settings-section-nav__item[aria-current="page"] {
+      background: #FFFFFF !important; color: #1A1D26 !important;
+      box-shadow: inset 0 0 0 1px #E6E6DE !important;
+    }
+    .settings-section-nav__icon { color: #8A8F98 !important; }
+    .qs-grid { display: grid !important; grid-template-columns: minmax(0, 1fr) !important; gap: 14px !important; }
+    .qs-card {
+      background: #FFFFFF !important; border: 1px solid #ECECE4 !important;
+      border-radius: 14px !important; box-shadow: none !important; overflow: hidden;
+    }
+    .qs-card__header { padding: 14px 16px 10px !important; border-bottom: 1px solid #F3F3ED !important; }
+    .qs-card__title { font-size: 13.5px !important; font-weight: 600 !important; color: #1A1D26 !important; }
+    .qs-card__body { padding: 0 !important; }
+    .qs-row { padding: 11px 16px !important; border-bottom: 1px solid #F5F5EF !important; min-height: 46px; }
+    .qs-row:last-child { border-bottom: 0 !important; }
+    .qs-row__label { font-size: 12.5px !important; color: #1A1D26 !important; }
+    .qs-row__value { font-size: 12px !important; color: #5C6370 !important; }
+    .qs-segmented { background: #F2F2EC !important; border-radius: 8px !important; padding: 2px !important; }
+    .qs-segmented__btn { height: 24px; padding: 0 10px; font-size: 11.5px !important; color: #5C6370 !important; border-radius: 6px !important; }
+    .qs-segmented__btn--active {
+      background: #FFFFFF !important; color: #1A1D26 !important;
+      box-shadow: 0 1px 2px rgba(16, 20, 28, .10) !important;
+    }
+
+    /* ---------- 客户端设置卡片（并入原生设置页） ---------- */
+    .jz-sw {
+      width: 36px; height: 20px; border-radius: 999px; border: 0; padding: 0;
+      background: #DDDDD5; position: relative; cursor: pointer; flex: none;
+      transition: background-color .15s ease;
+    }
+    .jz-sw::after {
+      content: ''; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px;
+      border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.18);
+      transition: transform .15s ease;
+    }
+    .jz-sw.on { background: #E8641A; }
+    .jz-sw.on::after { transform: translateX(16px); }
+    .jz-proxy-row { flex-wrap: wrap; gap: 8px; }
+    .jz-proxy { display: flex; align-items: center; gap: 6px; }
+    .jz-inp {
+      width: 210px; height: 28px; padding: 0 8px; border-radius: 7px;
+      border: 1px solid #E0E0D8; background: #fff; color: #1A1D26;
+      font-family: inherit; font-size: 12px; outline: none;
+    }
+    .jz-inp:focus { border-color: #C9C9C0; }
+    .jz-save {
+      height: 28px; padding: 0 10px; border-radius: 7px; border: 1px solid #E0E0D8;
+      background: #fff; color: #3A3D45; font-family: inherit; font-size: 12px; cursor: pointer;
+    }
+    .jz-save:hover { border-color: #C9C9C0; }
+
+    /* ---------- 设置页排版 ---------- */
+    .content-header { padding-bottom: 14px !important; }
+    .settings-workspace { gap: 16px !important; }
+    .settings-section-nav { width: 190px !important; }
+    .settings-workspace__body { padding-right: 4px; }
+    .qs-grid { gap: 12px !important; }
+    .qs-card__header { padding: 12px 14px 4px !important; }
+    .qs-card__body { padding: 0 14px 6px !important; }
+    .qs-row { padding: 10px 0 !important; }
+
+    /* ---------- 侧栏：整列一条滚动，列表不再各自限高 ---------- */
+    .sidebar { overflow: hidden !important; }
+    .sidebar-shell__body { overflow-y: auto !important; min-height: 0; }
+    .sidebar-recent-sessions { overflow: visible !important; max-height: none !important; }
+    .sidebar-recent-sessions__group { max-height: none !important; overflow: visible !important; }
+    /* grid + 内部滚动会让「所有会话」压住最后几行，改回普通块流 */
+    .sidebar-recent-sessions__list {
+      display: block !important;
+      overflow: visible !important;
+      height: auto !important;
+      max-height: none !important;
+    }
+    .sidebar-recent-sessions__list .sidebar-recent-session { display: flex !important; }
+    .sidebar-footer-bar {
+      position: sticky;
+      bottom: 0;
+      background: #F4F4EF;
+    }
+
+        /* 深色（由外壳写入 html.jz-dark，不再依赖系统偏好） */
+    :is(html.jz-dark, html[data-theme-mode=dark]) .shell-nav { background: #1F1F1D !important; border-right-color: #2C2C28 !important; }
+
+
+    /* 控制台换肤：只覆盖强调色与字体，布局与交互保持原样 */
+    :root, [data-theme] {
+      --accent: #E8641A;
+      --accent-hover: #C95210;
+      --accent-foreground: #FFFFFF;
+      --primary: #E8641A;
+      --primary-foreground: #FFFFFF;
+      --ring: rgba(232, 100, 26, .35);
+      --focus: rgba(232, 100, 26, .45);
+      --focus-ring: rgba(232, 100, 26, .45);
+      --selection-bg: rgba(232, 100, 26, .18);
+    }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', Roboto, sans-serif;
+    }
+
+    /* 底栏头像与名字（注入到原生 footer 里） */
+    .sidebar-footer-bar .jz-me {
+      display: flex; align-items: center; gap: 7px; min-width: 0;
+      padding: 3px 5px; border: 0; border-radius: 7px; background: transparent;
+      font-family: inherit; font-size: 12.5px; color: #3A3D45; cursor: pointer;
+    }
+    .sidebar-footer-bar .jz-me:hover { background: rgba(0,0,0,.05); }
+    .sidebar-footer-bar .jz-av {
+      width: 20px; height: 20px; border-radius: 50%; flex: none;
+      display: flex; align-items: center; justify-content: center;
+      background: #FDF1E9; color: #C95210; font-size: 10px;
+    }
+    .sidebar-footer-bar .jz-nm {
+      max-width: 84px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    }
+
+    /* 外壳插入的三个入口容器 */
+    .jz-nav-extra {
+      display: flex; flex-direction: column; gap: 1px; margin-bottom: 6px;
+    }
+
+    /* 原生给 .shell 配了 grid-template-columns 的过渡，折叠时会把内联的
+       0px 列宽一路插值回去，表现就是「点了没反应」。外壳这边不需要列宽动画。 */
+    .shell { transition: none !important; }
+
+    /* 折叠：整列收起。
+       只改变量不够：小屏那套 grid 是单列，宽度被别处写死过，
+       这里直接把列模板压成 0，避免收起后左边留一条空白。 */
+    .shell.jz-nav-hidden.jz-nav-hidden {
+      --shell-nav-width: 0px !important;
+      grid-template-columns: 0px minmax(0, 1fr) !important;
+    }
+    .shell.jz-nav-hidden .shell-nav { display: none !important; }
+
+    /* 底栏交互反馈 */
+    .sidebar-footer-bar .sidebar-footer-icon {
+      transition: background-color .12s ease, transform .06s ease, color .12s ease;
+    }
+    .sidebar-footer-bar .sidebar-footer-icon:active { transform: scale(.92); background: rgba(0,0,0,.08) !important; }
+    .sidebar-footer-bar .jz-me { transition: background-color .12s ease; }
+    .sidebar-footer-bar .jz-me:active { background: rgba(0,0,0,.08) !important; }
+
+    /* 导航与会话行的按下反馈 */
+    .nav-item:active, .sidebar-recent-session__link:active {
+      transform: scale(.995);
+    }
+    .jz-nav-extra .nav-item { cursor: pointer; }
+
+    /* 主题按钮与原生底栏图标的悬停统一 */
+    .sidebar-footer-bar .theme-mode-toggle {
+      width: 28px; height: 28px; border-radius: 7px;
+      transition: background-color .12s ease, color .12s ease;
+    }
+    .sidebar-footer-bar .theme-mode-toggle:hover { background: rgba(0,0,0,.05) !important; }
+
+    /* ==================== 深色模式 ==================== */
+        /* 深色（由外壳写入 html.jz-dark，不再依赖系统偏好） */
+    :is(html.jz-dark, html[data-theme-mode=dark]) .shell-nav, :is(html.jz-dark, html[data-theme-mode=dark]) .sidebar { background: #1F1F1D !important; border-right-color: #2C2C28 !important; }
+    :is(html.jz-dark, html[data-theme-mode=dark]) .sidebar-brand__title { color: #ECECE6 !important; }
+    :is(html.jz-dark, html[data-theme-mode=dark]) .jz-brand-sub { color: #8E8E86; }
+    :is(html.jz-dark, html[data-theme-mode=dark]) .sidebar-new-session { border-color: #34342F !important; color: #ECECE6 !important; }
+    :is(html.jz-dark, html[data-theme-mode=dark]) .sidebar-new-session:hover { background: #2A2A26 !important; }
+    :is(html.jz-dark, html[data-theme-mode=dark]) .nav-item { color: #C9C9C2 !important; }
+    :is(html.jz-dark, html[data-theme-mode=dark]) .nav-item:hover { background: #262622 !important; }
+    :is(html.jz-dark, html[data-theme-mode=dark]) .nav-item--active { background: #2E2E29 !important; color: #FFFFFF !important; box-shadow: inset 0 0 0 1px #3A3A34 !important; }
+    :is(html.jz-dark, html[data-theme-mode=dark]) .sidebar-recent-session__link { color: #C9C9C2 !important; }
+    :is(html.jz-dark, html[data-theme-mode=dark]) .sidebar-recent-session__link:hover { background: #262622 !important; }
+    :is(html.jz-dark, html[data-theme-mode=dark]) .sidebar-recent-session--active .sidebar-recent-session__link { background: #2E2E29 !important; color: #fff !important; box-shadow: inset 0 0 0 1px #3A3A34 !important; }
+    :is(html.jz-dark, html[data-theme-mode=dark]) .sidebar-recent-sessions__all { color: #C9C9C2 !important; }
+    :is(html.jz-dark, html[data-theme-mode=dark]) .sidebar-recent-sessions__all:hover { background: #262622 !important; }
+    :is(html.jz-dark, html[data-theme-mode=dark]) .sidebar-footer-bar { border-top-color: #2C2C28 !important; background: #1F1F1D; }
+    :is(html.jz-dark, html[data-theme-mode=dark]) .sidebar-footer-bar .jz-me { color: #C9C9C2 !important; }
+    :is(html.jz-dark, html[data-theme-mode=dark]) .sidebar-footer-bar .jz-me:hover, :is(html.jz-dark, html[data-theme-mode=dark]) .sidebar-footer-icon:hover { background: rgba(255,255,255,.08) !important; color: #fff !important; }
+    :is(html.jz-dark, html[data-theme-mode=dark]) .content { background: #191917 !important; }
+    :is(html.jz-dark, html[data-theme-mode=dark]) .content-header .page-title { color: #ECECE6 !important; }
+    :is(html.jz-dark, html[data-theme-mode=dark]) .content-header .page-sub { color: #8E8E86 !important; }
+    :is(html.jz-dark, html[data-theme-mode=dark]) .settings-section-nav__item { color: #C9C9C2 !important; }
+    :is(html.jz-dark, html[data-theme-mode=dark]) .settings-section-nav__item:hover { background: #262622 !important; }
+    :is(html.jz-dark, html[data-theme-mode=dark]) .settings-section-nav__item--active { background: #2E2E29 !important; color: #fff !important; box-shadow: inset 0 0 0 1px #3A3A34 !important; }
+    :is(html.jz-dark, html[data-theme-mode=dark]) .qs-card { background: #22221E !important; border-color: #33332D !important; }
+    :is(html.jz-dark, html[data-theme-mode=dark]) .qs-card__header { border-bottom-color: #2C2C28 !important; }
+    :is(html.jz-dark, html[data-theme-mode=dark]) .qs-card__title { color: #ECECE6 !important; }
+    :is(html.jz-dark, html[data-theme-mode=dark]) .qs-row { border-bottom-color: #2A2A25 !important; }
+    :is(html.jz-dark, html[data-theme-mode=dark]) .qs-row__label { color: #ECECE6 !important; }
+    :is(html.jz-dark, html[data-theme-mode=dark]) .qs-row__value { color: #A5A59C !important; }
+    :is(html.jz-dark, html[data-theme-mode=dark]) .qs-segmented { background: #2A2A25 !important; }
+    :is(html.jz-dark, html[data-theme-mode=dark]) .qs-segmented__btn { color: #A5A59C !important; }
+    :is(html.jz-dark, html[data-theme-mode=dark]) .qs-segmented__btn--active { background: #3A3A34 !important; color: #fff !important; }
+    :is(html.jz-dark, html[data-theme-mode=dark]) .jz-sw { background: #41413A; }
+    :is(html.jz-dark, html[data-theme-mode=dark]) .jz-inp { background: #262622; border-color: #3A3A34; color: #ECECE6; }
+    :is(html.jz-dark, html[data-theme-mode=dark]) .jz-save { background: #262622; border-color: #3A3A34; color: #C9C9C2; }
+
+
+    /* ==================== 原生侧栏细节 ==================== */
+    .jz-more-entry { position: relative; }
+
+    .jz-beta {
+      margin-left: auto;
+      flex: none;
+      padding: 2px 4px;
+      border-radius: 4px;
+      background: #FDF1E9;
+      color: #C95210;
+      font-size: 9px;
+      line-height: 1;
+      letter-spacing: .02em;
+    }
+
+    .sidebar-recent-sessions__head {
+      display: flex;
+      align-items: center;
+      width: 100%;
+    }
+
+    .jz-add {
+      margin-left: auto;
+      width: 20px;
+      height: 20px;
+      flex: none;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border: 0;
+      border-radius: 5px;
+      background: transparent;
+      color: #8A8F98;
+      cursor: pointer;
+      transition: background-color .12s ease, color .12s ease;
+    }
+
+    .jz-add:hover { background: rgba(0,0,0,.06); color: #1A1D26; }
+    .jz-add:active { transform: scale(.92); }
+
+        /* 深色（由外壳写入 html.jz-dark，不再依赖系统偏好） */
+    :is(html.jz-dark, html[data-theme-mode=dark]) .jz-beta { background: #3A2A20; color: #F0A473; }
+    :is(html.jz-dark, html[data-theme-mode=dark]) .jz-add { color: #8E8E86; }
+    :is(html.jz-dark, html[data-theme-mode=dark]) .jz-add:hover { background: rgba(255,255,255,.08); color: #ECECE6; }
+
+
+    /* ============ 侧栏常驻 ============
+       OpenClaw 在窗口 ≤1100px 时把侧栏改成抽屉：单列 grid + fixed + opacity:0 +
+       translate(-100%)，要靠 .shell--nav-drawer-open 才滑出来。但原生顶栏和它的
+       汉堡按钮已经被外壳收掉了，用户手上没有打开抽屉的入口，表现出来就是「侧栏不见了、
+       点折叠也没用」。桌面客户端按原型应该是侧栏常驻，这里把那段响应式规则覆盖掉。 */
+    @media (max-width: 1100px) {
+      .shell,
+      .shell--nav-collapsed {
+        /* 这一段原本把宽度也压成 0，只覆盖列模板不够，变量得一起顶回 258 */
+        --shell-nav-width: 258px !important;
+        grid-template-columns: var(--shell-nav-width) minmax(0, 1fr) !important;
+        grid-template-areas: "nav topbar" "nav content" !important;
+      }
+
+      .shell-nav,
+      .shell--nav-collapsed .shell-nav {
+        position: static !important;
+        opacity: 1 !important;
+        pointer-events: auto !important;
+        transform: none !important;
+        width: auto !important;
+        min-width: 0 !important;
+        box-shadow: none !important;
+        border-right: 1px solid #E6E6DE !important;
+      }
+
+      .shell-nav-backdrop { display: none !important; }
+    }
+
+    :is(html.jz-dark, html[data-theme-mode=dark]) .shell-nav {
+      border-right-color: #2C2C28 !important;
+    }
+
+    /* ============ 外壳已接管侧栏 ============
+       侧栏改由外壳自绘（.side），这里把原生侧栏收掉：
+       只把第一列宽度压成 0 并隐藏侧栏，grid-template-areas 保持原生的两列结构。
+       之前改成单列 areas 会和原生的 rows 定义打架，内容区高度塌成 0，整页空白。 */
+    .shell.shell {
+      --shell-nav-width: 0px !important;
+      grid-template-columns: 0px minmax(0, 1fr) !important;
+    }
+
+    .shell-nav,
+    .shell-nav-backdrop {
+      display: none !important;
+    }
+
+/* 隐藏聊天输入区的设置齿轮：设置统一从外壳进，避免和控制台浮层重复 */
+[class*="composer"] button[aria-label*="设置"],
+[class*="composer"] button[title*="设置"],
+[class*="composer"] button[aria-label*="Settings"],
+[class*="composer"] button[title*="Settings"] {
+  display: none !important;
+}
