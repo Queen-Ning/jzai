@@ -37,7 +37,7 @@ const ALLOWED_UPLOAD_EXTS = new Set([
 ]);
 
 /** 上传体积上限 20MB */
-const MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
+const MAX_UPLOAD_BYTES = 100 * 1024 * 1024;
 
 const MIME: Record<string, string> = {
   '.md': 'text/markdown; charset=utf-8',

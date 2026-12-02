@@ -64,6 +64,21 @@ const CHANNEL_OVERRIDE_SPEC: Record<string, {
 /** 原型污染防护：任意层级出现这些键一律拒绝。 */
 const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
+/** 通道中属于凭据、对外只给脱敏值的字段。 */
+const CHANNEL_SECRET_FIELDS: Record<string, string[]> = {
+  'dingtalk-connector': ['clientId', 'clientSecret'],
+};
+
+/**
+ * 凭据脱敏：保留首尾各 4 位，中间固定 4 个星号。
+ * 长度 <= 8 时整段隐藏，避免短串被反推。
+ */
+function maskCredential(value: any): any {
+  if (typeof value !== 'string' || !value) return value;
+  if (value.length <= 8) return '****';
+  return `${value.slice(0, 4)}****${value.slice(-4)}`;
+}
+
 function hasForbiddenKey(value: any, depth = 0): boolean {
   if (!value || typeof value !== 'object' || depth > 8) return false;
   return Object.keys(value).some(
@@ -131,6 +146,38 @@ export class CoWorkerController {
     this.requirePermission(req, 'cw:manage');
     const mainTools = await this.mcpTools.getAvailableTools();
     return this.cwConfig.getToolCatalog(mainTools);
+  }
+
+  /**
+   * CoWorker 侧读取本员工已安装的技能。
+   * 走 CoWorkerAuthGuard（jw_ token），和 /api/cw/llm 同一套凭证，
+   * 只返回该员工 capabilities.skills 里列出的技能。
+   */
+  @Public()
+  @UseGuards(CoWorkerAuthGuard)
+  @Get('cw/skills')
+  async cwSkills(@Req() req: any) {
+    const coworkerId = req.user?.coworkerId;
+    if (!coworkerId) throw new ForbiddenException('缺少员工上下文');
+
+    const cw = await this.cwService.getById(coworkerId);
+    if (!cw) return { skills: [] };
+
+    const caps: any = (cw as any).capabilities || {};
+    const names: string[] = Array.isArray(caps.skills) && caps.skills.length
+      ? caps.skills
+      : (Array.isArray((cw as any).skills) ? (cw as any).skills : []);
+
+    const skills = names.map((name) => {
+      const def: any = this.skillRegistry.get(name);
+      return {
+        name,
+        description: def?.description || '',
+        scope: def?.scope || 'global',
+        installed: !!def,
+      };
+    });
+    return { skills };
   }
 
   // Capability catalog for the admin authorization UI (builtin / mcp / skills tabs).
@@ -509,6 +556,60 @@ export class CoWorkerController {
   }
 
   /**
+   * 客户端版本检查（CoWorker API Key 鉴权）
+   * 给 CoWorker 客户端用：客户端持有 jw_ 开头的 API Key，不是用户 JWT，
+   * 上面那个 /coworkers/app/win/status 走全局 JWT 守卫会 401。
+   */
+  @Public()
+  @UseGuards(CoWorkerAuthGuard)
+  @Get('cw/app/version')
+  async getAppVersionForClient() {
+    const info = this.cwApp.getCurrentInstaller();
+    return {
+      available: !!(info && info.available),
+      version: (info && info.version) || null,
+      size: (info && info.size) || 0,
+    };
+  }
+
+  /**
+   * 客户端安装包下载（CoWorker API Key 鉴权）
+   * 与 /coworkers/app/win 是同一个文件，只是改用 API Key，客户端可以直接流式下载。
+   */
+  @Public()
+  @UseGuards(CoWorkerAuthGuard)
+  @Get('cw/app/download')
+  async downloadAppForClient(@Req() req: any, @Res() res: express.Response) {
+    const info = this.cwApp.getCurrentInstaller();
+    if (!info || !info.available || !info.path) {
+      throw new NotFoundException('Windows 安装器暂未就绪，请联系管理员');
+    }
+
+    const ip = (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim()
+      || req.ip
+      || req.socket?.remoteAddress
+      || 'unknown';
+    const userId = req.user?.id || null;
+    this.cwApp.recordDownload(userId, ip, req.headers['user-agent'] || 'unknown').catch((err) => {
+      console.error('[CW App] 记录下载统计失败:', err);
+    });
+
+    const fileName = info.filename || 'JZAI-CoWorker-Setup-x64.exe';
+    res.setHeader('Content-Type', 'application/octet-stream');
+    res.setHeader('Content-Disposition', `attachment; filename="${encodeURI(fileName)}"`);
+    res.setHeader('Content-Length', info.size.toString());
+
+    const fileStream = fs.createReadStream(info.path);
+    fileStream.pipe(res);
+    fileStream.on('error', (err) => {
+      console.error('[CW App] 传输错误:', err);
+      if (!res.headersSent) {
+        res.status(500).send('下载失败');
+      }
+    });
+  }
+
+  /**
    * Upload signed Windows installer (admin only)
    * Stores the installer in the app storage directory and updates metadata.
    */
@@ -844,6 +945,52 @@ export class CoWorkerController {
     this.logger.log(`[ChannelConfig] ${coworkerId} 回写 ${channelId} (${keys.join(',')}) v${version}`);
 
     return { ok: true, channelId, version };
+  }
+
+  /**
+   * 读取当前 AI 员工已保存的通道配置（供客户端「查看已绑定」使用）。
+   *
+   * 凭据字段（clientId / clientSecret）只返回脱敏值，明文永不外发；
+   * 同时给出 secretsSet 标记，界面可据此显示"已设置 / 未设置"。
+   */
+  @Public()
+  @UseGuards(CoWorkerAuthGuard)
+  @Get('cw/config/channel/:channelId')
+  async getOwnChannelConfig(
+    @Req() req: any,
+    @Param('channelId') channelId: string,
+  ) {
+    const authHeader = req.headers?.authorization;
+    const apiKeyHeader = req.headers?.['x-api-key'];
+    const queryKey = req.query?.api_key;
+    const rawKey = (typeof authHeader === 'string' && authHeader.startsWith('Bearer ') ? authHeader.slice(7) : '')
+      || (typeof apiKeyHeader === 'string' ? apiKeyHeader : '')
+      || (typeof queryKey === 'string' ? queryKey : '');
+    if (!rawKey.startsWith('jw_')) {
+      throw new ForbiddenException('该接口仅接受 AI 员工的 jw_ 密钥');
+    }
+
+    const coworkerId = req.user?.coworkerId;
+    if (!coworkerId) throw new ForbiddenException('缺少 AI 员工身份');
+
+    const spec = CHANNEL_OVERRIDE_SPEC[channelId];
+    if (!spec) throw new BadRequestException(`不支持的通道: ${channelId}`);
+
+    const raw = await this.cwService.getChannelOverride(coworkerId, channelId);
+    if (!raw) {
+      return { ok: true, channelId, configured: false, config: null, secretsSet: {} };
+    }
+
+    const config: Record<string, any> = { ...raw };
+    const secretsSet: Record<string, boolean> = {};
+    for (const field of CHANNEL_SECRET_FIELDS[channelId] || []) {
+      if (field in config) {
+        secretsSet[field] = Boolean(config[field]);
+        config[field] = maskCredential(config[field]);
+      }
+    }
+
+    return { ok: true, channelId, configured: true, config, secretsSet };
   }
 
   // ===== LLM Proxy (called by OpenClaw instances) =====

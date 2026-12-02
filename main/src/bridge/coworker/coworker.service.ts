@@ -228,6 +228,25 @@ export class CoWorkerService {
     return configVersion;
   }
 
+  /**
+   * 读取某个通道已保存的配置（原样返回，脱敏由调用方负责）。
+   *
+   * @returns 该 coworker 的 channels.<channelId> 对象；未配置返回 null
+   */
+  async getChannelOverride(
+    coworkerId: string,
+    channelId: string,
+  ): Promise<Record<string, any> | null> {
+    const { rows } = await this.db.query(
+      `SELECT config_overrides -> 'channels' -> $2::text AS cfg
+         FROM jz_coworkers
+        WHERE id = $1`,
+      [coworkerId, channelId],
+    );
+    if (rows.length === 0) return null;
+    return (rows[0].cfg as Record<string, any>) || null;
+  }
+
   async delete(id: string): Promise<boolean> {
     const { rowCount } = await this.db.query('DELETE FROM jz_coworkers WHERE id = $1', [id]);
     if (rowCount && rowCount > 0) {
