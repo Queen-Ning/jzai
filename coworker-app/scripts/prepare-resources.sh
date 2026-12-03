@@ -8,7 +8,12 @@ set -e
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
-OPENCLAW_ROOT="$(cd "$PROJECT_ROOT/../openclaw" && pwd)"
+
+# 本仓库只做外壳，OpenClaw 运行时在构建时从上游源码复制进来，不随仓库分发。
+OPENCLAW_ROOT=""
+if [ -d "$PROJECT_ROOT/../openclaw" ]; then
+    OPENCLAW_ROOT="$(cd "$PROJECT_ROOT/../openclaw" && pwd)"
+fi
 
 # 颜色定义
 GREEN='\033[0;32m'
@@ -20,12 +25,15 @@ NC='\033[0m'
 echo -e "${BLUE}=== Windows 客户端资源准备 ===${NC}"
 echo ""
 
-# 检查 OPENCLAW_ROOT 是否存在
-if [ ! -d "$OPENCLAW_ROOT" ]; then
-    echo -e "${RED}错误: OpenClaw 源目录不存在: $OPENCLAW_ROOT${NC}"
-    echo "请确保 openclaw 子模块已初始化: git submodule update --init --recursive"
+# 必须有上游源码：客户端本身不含 OpenClaw，缺了打出来的包跑不起来
+if [ -z "$OPENCLAW_ROOT" ] || [ ! -f "$OPENCLAW_ROOT/openclaw.mjs" ]; then
+    echo -e "${RED}错误: 找不到 OpenClaw 源码${NC}"
+    echo "  期望路径: $PROJECT_ROOT/../openclaw"
+    echo "  OpenClaw 运行时只在构建时复制，不放进本仓库；请先把上游源码放到该路径。"
     exit 1
 fi
+
+echo -e "${GREEN}使用 OpenClaw 源码: $OPENCLAW_ROOT${NC}"
 
 # ===== 1. 创建目录结构 =====
 echo "1. 创建目录结构..."
@@ -133,8 +141,8 @@ if [ -n "$OPENCLAW_ROOT" ] && [ -f "$OPENCLAW_ROOT/openclaw.mjs" ]; then
         echo -e "${YELLOW}OpenClaw 可能无法正常运行（缺少 dist/entry.mjs）${NC}"
     fi
 else
-    echo -e "${YELLOW}警告: OpenClaw 源码未找到${NC}"
-    echo "OpenClaw 运行时将不会包含在构建中"
+    echo -e "${RED}错误: OpenClaw 源码缺少 openclaw.mjs${NC}"
+    exit 1
 fi
 echo ""
 

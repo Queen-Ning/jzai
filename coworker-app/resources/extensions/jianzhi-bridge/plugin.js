@@ -8641,6 +8641,8 @@ function register(api) {
         let workspace = "";
         let gatewayAuth = void 0;
         let meta = void 0;
+        let pluginsLocal = void 0;
+        let channelsLocal = void 0;
         let prevExists = false;
         try {
           const prev = JSON.parse(fs.readFileSync(configPath, "utf-8"));
@@ -8648,12 +8650,14 @@ function register(api) {
           workspace = prev?.agents?.defaults?.workspace || "";
           gatewayAuth = prev?.gateway?.auth;
           meta = prev?.meta;
+          pluginsLocal = prev?.plugins;
+          channelsLocal = prev?.channels;
           log.info?.(`[jianzhi-bridge] previous config read ok, workspace=${workspace}, hasGatewayAuth=${!!gatewayAuth}, hasMeta=${!!meta}`);
         } catch (e) {
           log.info?.(`[jianzhi-bridge] previous config read failed (first apply?): ${e?.message}`);
         }
         let toWrite = injected;
-        if (workspace || gatewayAuth || meta) {
+        if (workspace || gatewayAuth || meta || pluginsLocal || channelsLocal) {
           try {
             const next = JSON.parse(injected);
             if (next && workspace && next.agents?.defaults) {
@@ -8665,6 +8669,26 @@ function register(api) {
             }
             if (next && meta) {
               next.meta = meta;
+            }
+            // 平台下发的配置不知道本机装了哪些插件。如果直接整体覆盖，
+            // plugins install 写进去的 entries 会丢，表现为「装完重启就不加载」。
+            // 这里按「平台优先、本地补缺」合并：平台明确写了的以平台为准。
+            if (next && pluginsLocal) {
+              if (!next.plugins) next.plugins = {};
+              const remoteEntries = next.plugins.entries || {};
+              const localEntries = pluginsLocal.entries || {};
+              next.plugins.entries = Object.assign({}, localEntries, remoteEntries);
+            }
+            // channels 归客户端管：平台那份只作参考。写进去的话，插件一卸载
+            // channel 就悬空，网关启动校验直接 unknown channel id → exit 78。
+            if (next) {
+              const localChannels = channelsLocal && Object.keys(channelsLocal).length ? channelsLocal : null;
+              if (localChannels) {
+                next.channels = localChannels;
+              } else if (next.channels) {
+                delete next.channels;
+              }
+              log.info?.("[jianzhi-bridge] channels 以本地为准（客户端管理），平台下发的那份已忽略");
             }
             toWrite = JSON.stringify(next, null, 2);
             log.info?.("[jianzhi-bridge] preserved workspace, gateway.auth and meta in updated config");

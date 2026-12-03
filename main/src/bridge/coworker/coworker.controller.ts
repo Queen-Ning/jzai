@@ -21,6 +21,7 @@ import { CoWorkerAnalyticsService } from './coworker-analytics.service';
 import { CoWorkerPostMeetingService } from './coworker-post-meeting.service';
 import { UserService, Permission } from '../../user/user.service';
 import { DbService } from '../../db/db.service';
+import { KbAccessService } from '../../knowledge/kb-access.service';
 import { KnowledgeToolsService } from '../../knowledge/tools/knowledge-tools.service';
 import { SkillRegistryService } from '../../capability/skill/skill-registry.service';
 import { CoWorkerAppService } from './coworker-app.service';
@@ -30,6 +31,60 @@ import { McpRegistryService } from '../../capability/mcp/mcp-registry.service';
 import { WorkflowTransactionService, CreateWorkflowOptions, WorkflowStep } from './workflow-transaction.service';
 import { GatewayHealthService } from './gateway-health.service';
 import type { CrashReport, HealthSnapshot } from './gateway-health.service';
+
+/**
+ * 客户端可回写的通道配置白名单。
+ * config_overrides 是 deepMerge 的最高优先级层（coworker-config.service.ts:209），
+ * 放开任意键等于让客户端 token 接管 models / mcp / tools.allow / plugins，
+ * 因此这里只放行通道自身字段，且逐个限定类型与范围。
+ */
+const CHANNEL_OVERRIDE_SPEC: Record<string, {
+  fields: Record<string, (v: any) => string | null>;
+}> = {
+  'dingtalk-connector': {
+    fields: {
+      enabled: v => (typeof v === 'boolean' ? null : 'must be boolean'),
+      clientId: v => (typeof v === 'string' && v.length >= 8 && v.length <= 128 ? null : 'must be string[8..128]'),
+      clientSecret: v => (typeof v === 'string' && v.length >= 8 && v.length <= 256 ? null : 'must be string[8..256]'),
+      requireMention: v => (typeof v === 'boolean' ? null : 'must be boolean'),
+      dmPolicy: v => (v === 'open' || v === 'closed' ? null : "must be 'open' | 'closed'"),
+      groupPolicy: v => (v === 'open' || v === 'mention' ? null : "must be 'open' | 'mention'"),
+      groupReplyMode: v => (v === 'markdown' || v === 'text' ? null : "must be 'markdown' | 'text'"),
+      allowFrom: v => (
+        Array.isArray(v)
+        && v.length <= 50
+        && v.every(i => typeof i === 'string' && i.length <= 64)
+          ? null
+          : 'must be string[] (<=50 items, each <=64 chars)'
+      ),
+    },
+  },
+};
+
+/** 原型污染防护：任意层级出现这些键一律拒绝。 */
+const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+/** 通道中属于凭据、对外只给脱敏值的字段。 */
+const CHANNEL_SECRET_FIELDS: Record<string, string[]> = {
+  'dingtalk-connector': ['clientId', 'clientSecret'],
+};
+
+/**
+ * 凭据脱敏：保留首尾各 4 位，中间固定 4 个星号。
+ * 长度 <= 8 时整段隐藏，避免短串被反推。
+ */
+function maskCredential(value: any): any {
+  if (typeof value !== 'string' || !value) return value;
+  if (value.length <= 8) return '****';
+  return `${value.slice(0, 4)}****${value.slice(-4)}`;
+}
+
+function hasForbiddenKey(value: any, depth = 0): boolean {
+  if (!value || typeof value !== 'object' || depth > 8) return false;
+  return Object.keys(value).some(
+    k => FORBIDDEN_KEYS.has(k) || hasForbiddenKey(value[k], depth + 1),
+  );
+}
 
 @Controller('api')
 export class CoWorkerController {
@@ -91,6 +146,38 @@ export class CoWorkerController {
     this.requirePermission(req, 'cw:manage');
     const mainTools = await this.mcpTools.getAvailableTools();
     return this.cwConfig.getToolCatalog(mainTools);
+  }
+
+  /**
+   * CoWorker 侧读取本员工已安装的技能。
+   * 走 CoWorkerAuthGuard（jw_ token），和 /api/cw/llm 同一套凭证，
+   * 只返回该员工 capabilities.skills 里列出的技能。
+   */
+  @Public()
+  @UseGuards(CoWorkerAuthGuard)
+  @Get('cw/skills')
+  async cwSkills(@Req() req: any) {
+    const coworkerId = req.user?.coworkerId;
+    if (!coworkerId) throw new ForbiddenException('缺少员工上下文');
+
+    const cw = await this.cwService.getById(coworkerId);
+    if (!cw) return { skills: [] };
+
+    const caps: any = (cw as any).capabilities || {};
+    const names: string[] = Array.isArray(caps.skills) && caps.skills.length
+      ? caps.skills
+      : (Array.isArray((cw as any).skills) ? (cw as any).skills : []);
+
+    const skills = names.map((name) => {
+      const def: any = this.skillRegistry.get(name);
+      return {
+        name,
+        description: def?.description || '',
+        scope: def?.scope || 'global',
+        installed: !!def,
+      };
+    });
+    return { skills };
   }
 
   // Capability catalog for the admin authorization UI (builtin / mcp / skills tabs).
@@ -469,6 +556,60 @@ export class CoWorkerController {
   }
 
   /**
+   * 客户端版本检查（CoWorker API Key 鉴权）
+   * 给 CoWorker 客户端用：客户端持有 jw_ 开头的 API Key，不是用户 JWT，
+   * 上面那个 /coworkers/app/win/status 走全局 JWT 守卫会 401。
+   */
+  @Public()
+  @UseGuards(CoWorkerAuthGuard)
+  @Get('cw/app/version')
+  async getAppVersionForClient() {
+    const info = this.cwApp.getCurrentInstaller();
+    return {
+      available: !!(info && info.available),
+      version: (info && info.version) || null,
+      size: (info && info.size) || 0,
+    };
+  }
+
+  /**
+   * 客户端安装包下载（CoWorker API Key 鉴权）
+   * 与 /coworkers/app/win 是同一个文件，只是改用 API Key，客户端可以直接流式下载。
+   */
+  @Public()
+  @UseGuards(CoWorkerAuthGuard)
+  @Get('cw/app/download')
+  async downloadAppForClient(@Req() req: any, @Res() res: express.Response) {
+    const info = this.cwApp.getCurrentInstaller();
+    if (!info || !info.available || !info.path) {
+      throw new NotFoundException('Windows 安装器暂未就绪，请联系管理员');
+    }
+
+    const ip = (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim()
+      || req.ip
+      || req.socket?.remoteAddress
+      || 'unknown';
+    const userId = req.user?.id || null;
+    this.cwApp.recordDownload(userId, ip, req.headers['user-agent'] || 'unknown').catch((err) => {
+      console.error('[CW App] 记录下载统计失败:', err);
+    });
+
+    const fileName = info.filename || 'JZAI-CoWorker-Setup-x64.exe';
+    res.setHeader('Content-Type', 'application/octet-stream');
+    res.setHeader('Content-Disposition', `attachment; filename="${encodeURI(fileName)}"`);
+    res.setHeader('Content-Length', info.size.toString());
+
+    const fileStream = fs.createReadStream(info.path);
+    fileStream.pipe(res);
+    fileStream.on('error', (err) => {
+      console.error('[CW App] 传输错误:', err);
+      if (!res.headersSent) {
+        res.status(500).send('下载失败');
+      }
+    });
+  }
+
+  /**
    * Upload signed Windows installer (admin only)
    * Stores the installer in the app storage directory and updates metadata.
    */
@@ -736,6 +877,122 @@ export class CoWorkerController {
     };
   }
 
+  // ===== Client-owned channel config (called by OpenClaw instances) =====
+
+  /**
+   * CoWorker 客户端用自己激活时下发的 jw_ 密钥回写通道配置。
+   *
+   * 背景：本地 channels.dingtalk-connector 是钉钉插件写进 openclaw.json 的，
+   * 而 cw.config.update 的落地是整份覆盖（客户端只保留 workspace/gateway.auth/meta），
+   * 下一次推送就会把本地凭据冲掉。所以客户端必须把凭据回写到 config_overrides，
+   * 让平台生成配置时带上它。
+   *
+   * 安全约束：
+   * - 强制 jw_：guard 还有「用户 JWT」和「enroll token」两条 fallback，
+   *   前者会落到该用户第一条 active 分配（多分配用户写错人），后者是低权凭证。
+   * - coworkerId 只认 guard 从 api_key 行解析出的 req.user.coworkerId。
+   * - 通道名与字段全部白名单，越界直接 400，不静默丢弃。
+   */
+  @Public()
+  @UseGuards(CoWorkerAuthGuard)
+  @Put('cw/config/channel/:channelId')
+  async updateOwnChannelConfig(
+    @Req() req: any,
+    @Param('channelId') channelId: string,
+    @Body() body: any,
+  ) {
+    // 与 guard 的取 token 顺序一致，但只接受单值字符串头：
+    // 重复头会变成数组，直接 String() 反而可能构造出看似合法的值。
+    const authHeader = req.headers?.authorization;
+    const apiKeyHeader = req.headers?.['x-api-key'];
+    const queryKey = req.query?.api_key;
+    const rawKey = (typeof authHeader === 'string' && authHeader.startsWith('Bearer ') ? authHeader.slice(7) : '')
+      || (typeof apiKeyHeader === 'string' ? apiKeyHeader : '')
+      || (typeof queryKey === 'string' ? queryKey : '');
+    if (!rawKey.startsWith('jw_')) {
+      throw new ForbiddenException('该接口仅接受 AI 员工的 jw_ 密钥');
+    }
+
+    const coworkerId = req.user?.coworkerId;
+    if (!coworkerId) throw new ForbiddenException('缺少 AI 员工身份');
+
+    const spec = CHANNEL_OVERRIDE_SPEC[channelId];
+    if (!spec) throw new BadRequestException(`不支持的通道: ${channelId}`);
+
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+      throw new BadRequestException('请求体必须是对象');
+    }
+    if (hasForbiddenKey(body)) {
+      throw new BadRequestException('请求体包含非法键名');
+    }
+
+    const keys = Object.keys(body);
+    if (keys.length === 0) throw new BadRequestException('请求体为空');
+
+    const patch: Record<string, any> = {};
+    for (const key of keys) {
+      const validate = spec.fields[key];
+      if (!validate) throw new BadRequestException(`不支持的字段: ${key}`);
+      const err = validate(body[key]);
+      if (err) throw new BadRequestException(`字段 ${key} 非法: ${err}`);
+      patch[key] = body[key];
+    }
+
+    const version = await this.cwService.updateChannelOverride(coworkerId, channelId, patch);
+    if (!version) throw new NotFoundException('AI 员工不存在');
+
+    await this.cwGateway.pushConfigUpdate(coworkerId, version);
+    this.logger.log(`[ChannelConfig] ${coworkerId} 回写 ${channelId} (${keys.join(',')}) v${version}`);
+
+    return { ok: true, channelId, version };
+  }
+
+  /**
+   * 读取当前 AI 员工已保存的通道配置（供客户端「查看已绑定」使用）。
+   *
+   * 凭据字段（clientId / clientSecret）只返回脱敏值，明文永不外发；
+   * 同时给出 secretsSet 标记，界面可据此显示"已设置 / 未设置"。
+   */
+  @Public()
+  @UseGuards(CoWorkerAuthGuard)
+  @Get('cw/config/channel/:channelId')
+  async getOwnChannelConfig(
+    @Req() req: any,
+    @Param('channelId') channelId: string,
+  ) {
+    const authHeader = req.headers?.authorization;
+    const apiKeyHeader = req.headers?.['x-api-key'];
+    const queryKey = req.query?.api_key;
+    const rawKey = (typeof authHeader === 'string' && authHeader.startsWith('Bearer ') ? authHeader.slice(7) : '')
+      || (typeof apiKeyHeader === 'string' ? apiKeyHeader : '')
+      || (typeof queryKey === 'string' ? queryKey : '');
+    if (!rawKey.startsWith('jw_')) {
+      throw new ForbiddenException('该接口仅接受 AI 员工的 jw_ 密钥');
+    }
+
+    const coworkerId = req.user?.coworkerId;
+    if (!coworkerId) throw new ForbiddenException('缺少 AI 员工身份');
+
+    const spec = CHANNEL_OVERRIDE_SPEC[channelId];
+    if (!spec) throw new BadRequestException(`不支持的通道: ${channelId}`);
+
+    const raw = await this.cwService.getChannelOverride(coworkerId, channelId);
+    if (!raw) {
+      return { ok: true, channelId, configured: false, config: null, secretsSet: {} };
+    }
+
+    const config: Record<string, any> = { ...raw };
+    const secretsSet: Record<string, boolean> = {};
+    for (const field of CHANNEL_SECRET_FIELDS[channelId] || []) {
+      if (field in config) {
+        secretsSet[field] = Boolean(config[field]);
+        config[field] = maskCredential(config[field]);
+      }
+    }
+
+    return { ok: true, channelId, configured: true, config, secretsSet };
+  }
+
   // ===== LLM Proxy (called by OpenClaw instances) =====
 
   @Public()
@@ -977,7 +1234,7 @@ export class CoWorkerController {
               }
             } else {
               // 知识库工具：callTool 返回 { content: string }，需归一为 MCP content block 数组
-              const kbResult = await this.mcpTools.callTool(toolName, toolArguments);
+              const kbResult = await this.mcpTools.callTool(toolName, toolArguments, await this.resolveScopes(req));
               result = {
                 content: [{ type: 'text', text: kbResult?.content ?? '' }],
                 isError: false,
@@ -1033,7 +1290,7 @@ export class CoWorkerController {
       throw new ForbiddenException(`工具 ${body.name} 未授权给此 CoWorker`);
     }
 
-    const result = await this.mcpTools.callTool(body.name, body.arguments || {});
+    const result = await this.mcpTools.callTool(body.name, body.arguments || {}, await this.resolveScopes(req));
     return result;
   }
 
@@ -1138,11 +1395,28 @@ export class CoWorkerController {
   }
 
   /**
+   * 计算当前 CoWorker 绑定账户的知识库可见范围，供 callTool 做分类权限过滤。
+   * 返回 undefined 表示无法确定身份 —— 调用方按空集处理（最严格），不放行任何有分类的文档。
+   */
+  private async resolveScopes(req: any): Promise<string[] | 'ADMIN_ALL' | undefined> {
+    const uid = req?.user?.id;
+    if (!uid) return undefined;
+    try {
+      return await new KbAccessService(this.db).getAccessibleScopesForUser(uid);
+    } catch (err: any) {
+      // fail-closed：查询失败按空集处理（调用方拒绝返回任何有分类的文档），但要留痕，否则线上只能看到「突然全都搜不到」
+      this.logger.warn(`[kb-scopes] 解析 ${uid} 的可读分类失败，按无授权处理: ${err?.message ?? err}`);
+      return undefined;
+    }
+  }
+
+  /**
    * Resolve the CoWorker assignment from the request.
    * For CW proxy endpoints, the JWT contains both user id and coworker id.
    * The coworkerId is included in the JWT claims (via signCoWorkerToken).
    * Falls back to X-Coworker-Id header for backward compatibility.
    */
+
   private async resolveAssignment(req: any): Promise<string> {
     const userId = req.user?.id;
     if (!userId) throw new ForbiddenException('未授权');
@@ -1244,7 +1518,7 @@ export class CoWorkerController {
         return await tool.execute('', params);
       } else {
         // MCP/知识库工具
-        const result = await this.mcpTools.callTool(toolName, params);
+        const result = await this.mcpTools.callTool(toolName, params, await this.resolveScopes(req));
         return { content: [{ type: 'text', text: result }] };
       }
     }).catch(err => {

@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <title>设置 · 荐智 CoWorker</title>
+  <link rel="stylesheet" href="styles/tokens.css?v=20261202n" />
+  <link rel="stylesheet" href="styles/shell.20261202n.css" />
+  <link rel="stylesheet" href="styles/settings.css?v=20261202n" />
+  <link rel="stylesheet" href="styles/settings-native.css?v=20261202n" />
+  <style>
+    /* ==================== 独立设置窗口 ====================
+       和主窗口共用 .sc 结构与样式，这里只把它从"弹窗卡片"改成"整窗面板"。
+    ==================================================== */
+    html, body {
+      height: 100%;
+      overflow: hidden;
+      background: var(--page);
+    }
+
+    body.settings-window {
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* 自绘顶栏：系统标题栏已关闭，这条同时充当拖拽区 */
+    .sw-top {
+      height: 34px;
+      flex: none;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 0 148px 0 14px;
+      background: var(--side);
+      border-bottom: 1px solid var(--line);
+      -webkit-app-region: drag;
+      font-size: 12.5px;
+      color: var(--ink-2);
+      user-select: none;
+    }
+
+    .sw-top .dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--brand);
+      flex: none;
+    }
+
+    .sw-top b {
+      font-weight: 500;
+      color: var(--ink);
+    }
+
+    body.settings-window .sc {
+      width: 100vw;
+      height: calc(100vh - 34px);
+      border: 0;
+      border-radius: 0;
+      box-shadow: none;
+      transform: none;
+      transition: none;
+    }
+
+    body.settings-window .sc-nav {
+      padding-top: 14px;
+    }
+  
+    /* 提示条 */
+    .sw-toast {
+      position: fixed;
+      left: 50%;
+      bottom: 26px;
+      transform: translate(-50%, 8px);
+      padding: 8px 14px;
+      border-radius: 8px;
+      background: rgba(26, 29, 38, .92);
+      color: #fff;
+      font-size: 12.5px;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity .18s ease, transform .18s ease;
+      z-index: 20;
+    }
+
+    .sw-toast.show {
+      opacity: 1;
+      transform: translate(-50%, 0);
+    }
+  </style>
+</head>
+<body class="settings-window">
+<header class="sw-top" aria-hidden="true"></header>
+<div class="sc">
+  <aside class="sc-nav" id="scNav">
+    <input class="sc-search" id="scSearch" type="search" placeholder="搜索设置" aria-label="搜索设置" />
+    <div class="sgh">基础</div>
+    <button class="n" data-panel="general">通用</button>
+    <button class="n" data-panel="appearance">外观</button>
+    <div class="sgh">连接</div>
+    <button class="n" data-panel="channels">助理</button>
+    <button class="n" data-panel="agent">AI 员工</button>
+    <button class="n" data-panel="models">模型</button>
+    <button class="n" data-panel="gateway">连接与网关</button>
+    <button class="n" data-panel="mcp">MCP 服务</button>
+    <div class="sgh">系统</div>
+    <button class="n" data-panel="logs">日志</button>
+    <button class="n" data-panel="account">账号</button>
+    <button class="n" data-panel="about">关于</button>
+    <div class="sc-empty" id="scEmpty" hidden>没有匹配的设置项</div>
+  </aside>
+  <div class="sc-main">
+    <header class="sc-hd"><b id="scTitle">通用</b></header>
+    <div class="sc-panes">
+      <div class="sc-pane on" id="sc-general">
+        <div class="srow"><div class="txt"><div class="lab">启动时展开侧栏</div><div class="hint2">关闭后首次启动为收起状态</div></div><button class="switch on" data-pref="sideOpenOnLaunch"></button></div>
+        <div class="srow"><div class="txt"><div class="lab">关闭窗口时最小化到托盘</div><div class="hint2">关闭按钮只隐藏窗口，不退出程序</div></div><button class="switch" data-pref="trayMinimize"></button></div>
+        <div class="srow"><div class="txt"><div class="lab">开机自动启动</div><div class="hint2">登录系统后自动运行</div></div><button class="switch" data-pref="autoLaunch"></button></div>
+        <div class="srow"><div class="txt"><div class="lab">运行时防止系统休眠</div><div class="hint2">有任务运行时阻止进入睡眠</div></div><button class="switch" data-pref="preventSleep"></button></div>
+        <div class="sdiv">网络</div>
+        <div class="srow"><div class="txt"><div class="lab">代理</div><div class="hint2">留空表示直连；保存后立即生效</div></div>
+          <div class="jz-row-inline"><input class="inp" id="setProxy" placeholder="http://127.0.0.1:7890"><button class="sbtn" id="saveProxy">保存</button></div>
+        </div>
+      </div>
+
+      <div class="sc-pane" id="sc-channels">
+        <p class="sc-lead">远程通道：连接第三方消息通道，即可远程指挥 AI 员工执行任务。</p>
+        <div class="sc-cards" id="chCards"></div>
+      </div>
+
+      <div class="sc-pane" id="sc-agent">
+        <div class="srow"><div class="txt"><div class="lab">员工名称</div><div class="hint2">平台绑定的 AI 员工</div></div><span class="val" id="setAgentName">—</span></div>
+
+        <div class="srow"><div class="txt"><div class="lab">主模型</div><div class="hint2">新会话默认使用的模型</div></div>
+          <div class="jz-row-inline"><select class="inp" id="setAgentModel"></select><button class="sbtn" id="saveAgentModel">保存</button></div>
+        </div>
+
+        <div class="srow"><div class="txt"><div class="lab">工作目录</div><div class="hint2">AI 员工读写文件的根目录</div></div>
+          <div class="jz-row-inline"><input class="inp" id="setAgentWorkspace" placeholder="D://path//to//workspace"><button class="sbtn" id="saveAgentWorkspace">保存</button></div>
+        </div>
+
+        <div class="srow"><div class="txt"><div class="lab">并发上限</div><div class="hint2">同时执行的任务数</div></div>
+          <div class="jz-row-inline"><input class="inp" id="setAgentConcurrent" type="number" min="1" max="8" style="width:76px"><button class="sbtn" id="saveAgentConcurrent">保存</button></div>
+        </div>
+
+        <div class="srow"><div class="txt"><div class="lab">服务提供方</div><div class="hint2">模型请求实际发往的地址</div></div><span class="val" id="setAgentProvider">—</span></div>
+
+        <div class="srow"><div class="txt"><div class="lab">记忆检索</div><div class="hint2">按语义检索历史记忆，需配置 embedding 服务</div></div><span class="val" id="setAgentMemory2">—</span></div>
+
+      </div>
+
+      <div class="sc-pane" id="sc-models">
+        <p class="sc-lead">自定义模型：添加后写入本地配置，对话里可直接切换。荐智绑定的模型不用在这里加。</p>
+        <div id="modelList" class="cfg-root"></div>
+        <div class="cfg-actions">
+          <button type="button" class="sbtn solid" id="addModelBtn">添加模型</button>
+        </div>
+      </div>
+
+      <div class="sc-pane" id="sc-gateway">
+        <div class="srow"><div class="txt"><div class="lab">服务地址</div><div class="hint2">本地运行时端口</div></div><span class="val" id="setGatewayUrl">—</span></div>
+        <div class="srow"><div class="txt"><div class="lab">运行状态</div><div class="hint2">网关进程与 WebSocket</div></div><span class="pill" id="setGatewayPill">—</span></div>
+        <div class="srow"><div class="txt"><div class="lab">MCP 服务</div><div class="hint2">已连接的 MCP 数量</div></div><span class="val" id="setMcp">—</span></div>
+        <div class="srow"><div class="txt"><div class="lab">重启网关</div><div class="hint2">修改通道或模型后生效</div></div><button class="sbtn" id="setRestartGw">重启</button></div>
+        <div class="sdiv">网关配置</div>
+        <div class="cfg-root" id="cfg-gateway"></div>
+      </div>
+
+      <div class="sc-pane" id="sc-appearance">
+        <div class="srow"><div class="txt"><div class="lab">主题</div><div class="hint2">影响外壳与控制台界面</div></div>
+          <div class="seg" id="segTheme"><button data-theme="light">浅色</button><button data-theme="dark">深色</button><button data-theme="system">跟随系统</button></div>
+        </div>
+        <div class="srow"><div class="txt"><div class="lab">字号</div><div class="hint2">界面基准字号</div></div>
+          <div class="seg" id="segFont"><button data-font="1">小</button><button data-font="3">标准</button><button data-font="5">大</button></div>
+        </div>
+      </div>
+
+      <div class="sc-pane" id="sc-logs">
+        <div class="srow"><div class="txt"><div class="lab">运行日志</div><div class="hint2">启动、网关、通道的最近输出</div></div><button class="sbtn" id="setOpenLog">查看</button></div>
+        <div class="srow"><div class="txt"><div class="lab">导出日志</div><div class="hint2">保存为文本文件</div></div><button class="sbtn" id="setExportLog">导出</button></div>
+      </div>
+
+      <div class="sc-pane" id="sc-account">
+        <div class="srow"><div class="txt"><div class="lab">显示名称</div><div class="hint2">侧栏和弹层里显示的名字</div></div>
+          <div class="jz-row-inline"><input class="inp" id="setDisplayName" placeholder="你的名字"><button class="sbtn" id="saveDisplayName">保存</button></div>
+        </div>
+
+        <div class="srow"><div class="txt"><div class="lab">企业授权</div><div class="hint2" id="setAuthHint">—</div></div><span class="pill" id="setAuthPill">—</span></div>
+        <div class="srow"><div class="txt"><div class="lab">员工</div><div class="hint2">当前绑定的 AI 员工</div></div><span class="val" id="setAccName">—</span></div>
+        <div class="srow"><div class="txt"><div class="lab">退出登录</div><div class="hint2">清除本地激活信息，需重新注册</div></div><button class="sbtn" id="setLogout">退出</button></div>
+      </div>
+
+      <div class="sc-pane" id="sc-mcp">
+        <div class="cfg-root" id="cfg-mcp"></div>
+      </div>
+
+      <div class="sc-pane" id="sc-about">
+        <div class="srow"><div class="txt"><div class="lab">客户端版本</div><div class="hint2">荐智 CoWorker</div></div>
+          <div class="jz-row-inline"><span class="val" id="setAppVer">—</span><button class="sbtn" id="setCheckUpdate" type="button">检查更新</button></div>
+        </div>
+        <div class="srow"><div class="txt"><div class="lab">运行时版本</div><div class="hint2">OpenClaw</div></div><span class="val" id="setAboutVer">—</span></div>
+        <div class="srow"><div class="txt"><div class="lab">服务地址</div><div class="hint2">本地运行时</div></div><span class="val" id="setAboutUrl">—</span></div>
+        <div class="srow"><div class="txt"><div class="lab">帮助文档</div><div class="hint2">部署、通道与常见问题</div></div><button class="sbtn" data-todo="帮助文档">打开 ›</button></div>
+        <div class="srow"><div class="txt"><div class="lab">开源许可</div><div class="hint2">第三方组件与许可证清单</div></div><button class="sbtn" data-todo="开源许可">查看 ›</button></div>
+      </div>
+    </div>
+  </div>
+</div>
+  <script src="settings-window.js"></script>
+</body>
+</html>

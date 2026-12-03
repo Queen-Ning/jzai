@@ -41,6 +41,9 @@ const SHARED_TABLE_WHITELIST = new Set([
   'jz_kb_spaces',
   'jz_kb_documents',
   'jz_kb_document_references',
+  'jz_kb_category_access',
+  'jz_department_members',
+  'jz_workgroup_members',
 ]);
 
 /** database.poolMax 上限（MC03）：第三方包 5；首方包 20（与 manifest schema 的上限一致） */

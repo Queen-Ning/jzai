@@ -1,0 +1,472 @@
+/* ============================================================
+   运行时层：启动 / 诊断 / 激活 / 微信 / 钉钉 / webview / 日志
+   这些元素的 id 与类名被 renderer.js 直接依赖，不可改名
+   ============================================================ */
+
+/* 运行时容器：卡片居中，webview 铺满 */
+.runtime {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  overflow: auto;
+  padding: 0;
+}
+
+/* 卡片高于可视区时可滚动，避免 flex 居中把顶部推出视口 */
+@supports (justify-content: safe center) {
+  .runtime {
+    align-items: safe center;
+    justify-content: safe center;
+  }
+}
+
+/* ---- 启动页：铺满内容区 ---- */
+.runtime #bootCard {
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  background: var(--page);
+  text-align: center;
+}
+
+.boot-center {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 0 24px 6vh;
+}
+
+.runtime #bootCard .activation-title {
+  font-size: 20px;
+}
+
+.runtime #bootCard .boot-spinner {
+  width: 30px;
+  height: 30px;
+  margin-top: 4px;
+}
+
+/* ---- 卡片 ---- */
+.activation-card {
+  position: relative;
+  z-index: 2;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--r-xl);
+  padding: 28px 28px 24px;
+  width: 100%;
+  max-width: 420px;
+  margin: 24px auto;
+  box-shadow: var(--shadow-2);
+}
+
+.activation-title {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--ink);
+  margin-bottom: 6px;
+  text-align: center;
+}
+
+.activation-subtitle {
+  font-size: 13px;
+  color: var(--ink-2);
+  text-align: center;
+  margin-bottom: 20px;
+  line-height: 1.65;
+}
+
+.input-group {
+  margin-bottom: 14px;
+}
+
+.input-group label {
+  display: block;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--ink-2);
+  margin-bottom: 6px;
+}
+
+.input-group input {
+  width: 100%;
+  padding: 9px 11px;
+  background: var(--soft);
+  border: 1px solid var(--line-2);
+  border-radius: 8px;
+  font-family: inherit;
+  font-size: 13px;
+  color: var(--ink);
+  transition: border-color .15s, box-shadow .15s;
+}
+
+.input-group input:focus {
+  outline: none;
+  border-color: var(--brand);
+  box-shadow: 0 0 0 3px var(--brand-weak);
+  background: var(--card);
+}
+
+.btn-primary {
+  width: 100%;
+  padding: 9px 14px;
+  background: var(--brand);
+  color: #fff;
+  border: none;
+  border-radius: 8px;
+  font-size: 13.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color .15s;
+}
+
+.btn-primary:hover {
+  background: var(--brand-strong);
+}
+
+.btn-primary:disabled {
+  opacity: .5;
+  cursor: not-allowed;
+}
+
+.btn-secondary {
+  padding: 9px 14px;
+  background: var(--card);
+  color: var(--ink-2);
+  border: 1px solid var(--line-2);
+  border-radius: 8px;
+  font-size: 13.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: color .15s, border-color .15s;
+  flex: 1;
+}
+
+.btn-secondary:hover {
+  color: var(--ink);
+  border-color: var(--ink-3);
+}
+
+.btn-secondary:disabled {
+  opacity: .5;
+  cursor: not-allowed;
+}
+
+.error-message {
+  color: var(--danger);
+  font-size: 12.5px;
+  margin-top: 12px;
+  text-align: center;
+  display: none;
+  line-height: 1.6;
+  word-break: break-word;
+}
+
+.error-message.show {
+  display: block;
+}
+
+/* ---- 加载态 ---- */
+.loading {
+  display: none;
+  text-align: center;
+  color: var(--ink-2);
+  font-size: 13px;
+}
+
+.loading.show {
+  display: block;
+}
+
+#bootCard .loading {
+  color: var(--ink-2);
+}
+
+.boot-spinner {
+  width: 26px;
+  height: 26px;
+  margin: 0 auto 12px;
+  border: 3px solid var(--line);
+  border-top-color: var(--brand);
+  border-radius: 50%;
+  animation: spin .9s linear infinite;
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+.boot-hint {
+  display: none;
+  margin-top: 12px;
+  font-size: 12px;
+  color: var(--warn);
+  text-align: center;
+}
+
+.boot-hint.show {
+  display: block;
+}
+
+/* ---- webview ---- */
+.webview-container {
+  display: none;
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: var(--card);
+  /* 不让内部元素撑出滚动条：多出的 1px 会让控制台反复重排 */
+  overflow: hidden;
+}
+
+.webview-container.show {
+  display: block;
+}
+
+webview {
+  /* 行内级 flex + 视口高度：百分比高度在 webview 上不稳，
+     实测会退回到 150px（内容只占顶部一条）。用 vh 断掉对父级的依赖。 */
+  display: inline-flex;
+  width: 100%;
+  height: calc(100vh - 34px);
+  border: none;
+}
+
+/* ---- 状态点（侧栏品牌区用）---- */
+.status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--green);
+  flex: none;
+  animation: pulse 2s infinite;
+}
+
+.status-dot.offline {
+  background: var(--danger);
+  animation: none;
+}
+
+@keyframes pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: .45; }
+}
+
+/* ---- 微信输出 ---- */
+.wechat-output {
+  background: #1E1F23;
+  border-radius: 8px;
+  padding: 11px;
+  min-height: 90px;
+  max-height: 180px;
+  overflow-y: auto;
+  margin-bottom: 14px;
+  font-family: var(--mono);
+  font-size: 11.5px;
+  line-height: 1.6;
+}
+
+.wechat-output-line { color: #C9CDD6; margin-bottom: 3px; white-space: pre-wrap; }
+.wechat-output-error { color: #F87171; margin-bottom: 3px; }
+.wechat-output-warn { color: #FBBF24; margin-bottom: 3px; }
+.wechat-output-info { color: #60A5FA; margin-bottom: 3px; }
+.wechat-output-success { color: #4ADE80; margin-bottom: 3px; font-weight: 500; }
+
+/* ---- 二维码 ---- */
+.wechat-qrcode-wrapper {
+  background: var(--soft);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  padding: 18px;
+  min-height: 190px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 16px;
+}
+
+.wechat-qrcode-loading {
+  color: var(--ink-3);
+  font-size: 13px;
+}
+
+.wechat-qrcode-container {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.wechat-qrcode-image {
+  width: 190px;
+  height: 190px;
+  border-radius: 8px;
+  padding: 8px;
+  background: #fff;
+}
+
+.wechat-qrcode-hint {
+  margin-top: 10px;
+  color: var(--ink-2);
+  font-size: 12.5px;
+  text-align: center;
+}
+
+.wechat-buttons {
+  display: flex;
+  gap: 10px;
+}
+
+.wechat-buttons .btn-primary {
+  flex: 1;
+}
+
+/* ---- 日志面板 ---- */
+.log-panel {
+  display: none;
+  position: fixed;
+  bottom: 0;
+  /* 侧栏在 webview 内部，外壳没有独立侧栏，日志面板占满整宽 */
+  left: 0;
+  right: 0;
+  height: 200px;
+  min-height: 100px;
+  max-height: 60vh;
+  background: #1B1C1F;
+  border-top: 1px solid var(--line-2);
+  z-index: 55;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.log-panel.show {
+  display: flex;
+}
+
+.log-resize-handle {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 6px;
+  cursor: ns-resize;
+  z-index: 101;
+}
+
+.log-resize-handle:hover,
+.log-resize-handle:active {
+  background: rgba(232, 100, 26, .22);
+}
+
+.log-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 12px 7px;
+  background: #15161A;
+  border-bottom: 1px solid #2A2B30;
+  user-select: none;
+}
+
+.log-title {
+  color: #9AA0AC;
+  font-size: 11.5px;
+  font-weight: 500;
+}
+
+.log-controls {
+  display: flex;
+  gap: 6px;
+}
+
+.log-btn {
+  padding: 3px 9px;
+  background: #2A2B30;
+  color: #9AA0AC;
+  border: none;
+  border-radius: 5px;
+  font-family: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.log-btn:hover {
+  background: #34363C;
+  color: #C9CDD6;
+}
+
+.log-content {
+  flex: 1;
+  overflow-y: auto;
+  padding: 8px 12px;
+  font-family: var(--mono);
+  font-size: 11px;
+  line-height: 1.55;
+  color: #C9CDD6;
+}
+
+.log-entry {
+  margin-bottom: 2px;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.log-entry.info { color: #6EA8FE; }
+.log-entry.error { color: #F87171; }
+.log-entry.success { color: #4ADE80; }
+.log-entry.warn { color: #FBBF24; }
+
+
+/* ---- 通道绑定弹窗 ---- */
+.channel-mask {
+  background: rgba(14, 16, 20, .5);
+}
+
+.channel-dialog {
+  position: relative;
+  width: 460px;
+  max-width: calc(100vw - 32px);
+  max-height: calc(100vh - 32px);
+  overflow-y: auto;
+  border-radius: var(--r-xl);
+}
+
+.channel-dialog > .x {
+  position: absolute;
+  right: 10px;
+  top: 10px;
+  width: 26px;
+  height: 26px;
+  border: 0;
+  background: transparent;
+  color: var(--ink-3);
+  font-size: 17px;
+  line-height: 1;
+  cursor: pointer;
+  border-radius: 6px;
+  z-index: 3;
+}
+
+.channel-dialog > .x:hover {
+  background: var(--soft-2);
+  color: var(--ink);
+}
+
+.channel-dialog .activation-card {
+  margin: 0;
+  max-width: none;
+  border-radius: var(--r-xl);
+}
+
+.channel-dialog .wechat-qrcode-wrapper {
+  min-height: 176px;
+}
