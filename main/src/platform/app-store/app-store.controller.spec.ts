@@ -1,4 +1,5 @@
-import { BadRequestException, ForbiddenException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, HttpException, NotFoundException } from '@nestjs/common';
+import { IS_PUBLIC_KEY } from '../auth/public.decorator';
 import { AppStoreController } from './app-store.controller';
 import { ORPHANED_DATABASE_RESOURCES_ERROR } from './services/app-install.service';
 import { APP_CONFIG_ARTIFACT_PERMISSION } from './services/app-activation.service';
@@ -411,6 +412,96 @@ describe('AppStoreController', () => {
       expect(registry.findOne).not.toHaveBeenCalled();
       expect(appLicenses.verifyForImport).not.toHaveBeenCalled();
       expect(appLicenses.setLicense).not.toHaveBeenCalled();
+    });
+  });
+
+  // 47 T-A-19：首方包的一次性公开下载
+  describe('downloads (47 T-A-19)', () => {
+    const TOKEN = 'tok_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_abc';
+    const skillArchive = jest.fn();
+    const firstParty = (extra: Record<string, unknown> = {}) => ({
+      appId: 'io.jzai.esuite',
+      status: 'active',
+      manifest: {
+        appId: 'io.jzai.esuite',
+        downloads: { handler: 'Requirements.skillArchive' },
+        backend: { controllers: [{ class: 'Requirements', handlers: ['Requirements.skillArchive'] }] },
+      },
+      config: {},
+      ...extra,
+    });
+    const response = () => {
+      const res: any = { headers: {} as Record<string, string> };
+      res.setHeader = jest.fn((k: string, v: string) => { res.headers[k] = v; });
+      res.status = jest.fn(() => res);
+      res.end = jest.fn();
+      return res;
+    };
+
+    beforeEach(() => {
+      skillArchive.mockReset().mockResolvedValue({ contentType: 'application/gzip', filename: 'es-requirements-0.1.170.tar.gz', data: Buffer.from('gz-bytes') });
+      loader.getModuleRef.mockReturnValue({ controllers: { Requirements: { skillArchive } } });
+      registry.findOne.mockResolvedValue(firstParty());
+    });
+
+    it('is public and streams the file returned by downloads.handler as an attachment', async () => {
+      expect(Reflect.getMetadata(IS_PUBLIC_KEY, AppStoreController.prototype.downloadFile)).toBe(true);
+      const res = response();
+      await controller.downloadFile('io.jzai.esuite', TOKEN, res);
+      expect(skillArchive).toHaveBeenCalledWith(
+        { input: { token: TOKEN } },
+        expect.objectContaining({ appId: 'io.jzai.esuite', principal: undefined, userId: undefined, permissions: [] }),
+      );
+      expect(res.headers).toEqual({
+        'Content-Type': 'application/gzip',
+        'Content-Disposition': 'attachment; filename="es-requirements-0.1.170.tar.gz"',
+        'Content-Length': '8',
+        'Cache-Control': 'no-store',
+        'X-Content-Type-Options': 'nosniff',
+      });
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(res.end).toHaveBeenCalledWith(Buffer.from('gz-bytes'));
+      expect(grants.hasAppAccessForPrincipal).not.toHaveBeenCalled();
+    });
+
+    it('returns 404 without calling the app for a malformed token, an unknown app, a missing or undeclared handler, or a third-party app', async () => {
+      const cases: Array<[string, string, unknown]> = [
+        ['io.jzai.esuite', 'short', firstParty()],
+        ['io.jzai.esuite', `${'a'.repeat(20)}/../x`, firstParty()],
+        ['io.jzai.esuite', TOKEN, null],
+        ['io.jzai.esuite', TOKEN, firstParty({ manifest: { appId: 'io.jzai.esuite', backend: { controllers: [{ handlers: ['Requirements.skillArchive'] }] } } })],
+        ['io.jzai.esuite', TOKEN, firstParty({ manifest: { appId: 'io.jzai.esuite', downloads: { handler: 'Requirements.skillArchive' }, backend: { controllers: [] } } })],
+        ['io.jzai.esuite', TOKEN, firstParty({ manifest: { appId: 'io.jzai.esuite', downloads: { handler: 'constructor' }, backend: { controllers: [{ handlers: ['constructor'] }] } } })],
+        ['com.example.app', TOKEN, firstParty({ appId: 'com.example.app', manifest: { appId: 'com.example.app', downloads: { handler: 'Requirements.skillArchive' }, backend: { controllers: [{ handlers: ['Requirements.skillArchive'] }] } } })],
+      ];
+      for (const [appId, token, app] of cases) {
+        registry.findOne.mockResolvedValue(app);
+        const res = response();
+        await expect(controller.downloadFile(appId, token, res)).rejects.toBeInstanceOf(NotFoundException);
+        expect(res.end).not.toHaveBeenCalled();
+      }
+      expect(skillArchive).not.toHaveBeenCalled();
+    });
+
+    it('passes the app error through (an expired token is 404 from the app) and applies the license, draining and degraded gates', async () => {
+      skillArchive.mockRejectedValue(new NotFoundException('expired'));
+      await expect(controller.downloadFile('io.jzai.esuite', TOKEN, response())).rejects.toBeInstanceOf(NotFoundException);
+      registry.findOne.mockResolvedValue(firstParty({ status: 'license_expired', licenseReadonlyUntil: null }));
+      await expect(controller.downloadFile('io.jzai.esuite', TOKEN, response())).rejects.toBeInstanceOf(ForbiddenException);
+      expect(skillArchive).toHaveBeenCalledTimes(1);
+    });
+
+    it('rejects an invalid handler result with 502 and accepts base64 data', async () => {
+      skillArchive.mockResolvedValueOnce({ data: 42 });
+      const err = await controller.downloadFile('io.jzai.esuite', TOKEN, response()).catch(e => e);
+      expect(err).toBeInstanceOf(HttpException);
+      expect((err as HttpException).getStatus()).toBe(502);
+      skillArchive.mockResolvedValueOnce({ data: Buffer.from('xy').toString('base64'), filename: 'a"b\r\n.txt', contentType: 'text/html\r\nX: y' });
+      const res = response();
+      await controller.downloadFile('io.jzai.esuite', TOKEN, res);
+      expect(res.end).toHaveBeenCalledWith(Buffer.from('xy'));
+      expect(res.headers['Content-Disposition']).toBe('attachment; filename="a_b__.txt"');
+      expect(res.headers['Content-Type']).toBe('application/octet-stream');
     });
   });
 });

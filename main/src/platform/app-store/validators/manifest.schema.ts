@@ -243,6 +243,17 @@ export const AppManifestSchema = z.object({
       actionHandler: z.string().optional(),
     })
     .optional(),
+  /**
+   * 一次性公开下载（47 T-A-19，仅首方包）：handler 为 "Class.method"，须在 backend.controllers[].handlers 中
+   * （校验器以 DOWNLOAD_HANDLER_UNKNOWN、DOWNLOADS_NOT_FIRST_PARTY 检查）。主台的公开路由
+   * GET /api/app-store/apps/{appId}/downloads/{token} 不经登录，以请求体 { input: { token } } 调用它（invocation 没有主体），
+   * 票据由应用签发与核对；返回 { data: Buffer | base64 文本, contentType?, filename? }，主台把 data 作为附件返回。
+   */
+  downloads: z
+    .object({
+      handler: z.string(),
+    })
+    .optional(),
 });
 
 export type AppManifest = z.infer<typeof AppManifestSchema>;

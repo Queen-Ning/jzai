@@ -659,6 +659,20 @@ export class AppValidatorService {
       }
     }
 
+    // ── 47 T-A-19：公开下载的 handler 必须是已声明的 handler，且只开放给首方包 ──
+    const downloadHandler = manifest.downloads?.handler;
+    if (downloadHandler !== undefined) {
+      const handlers = (manifest.backend?.controllers ?? []).flatMap(c => c.handlers ?? []);
+      if (!HANDLER_FORMAT.test(downloadHandler) || !handlers.includes(downloadHandler)) {
+        report('DOWNLOAD_HANDLER_UNKNOWN',
+          `downloads.handler "${downloadHandler}" must be one of backend.controllers[].handlers`, downloadHandler);
+      }
+      if (!isFirstPartyAppId(manifest.appId)) {
+        report('DOWNLOADS_NOT_FIRST_PARTY',
+          `downloads requires a first-party appId (io.jzai.*), got "${manifest.appId}"`, downloadHandler);
+      }
+    }
+
     // ── 伴随服务引用闭包（PLAT-016）──
     const configFields = manifest.configSchema?.fields ?? [];
     const secretKeys = new Set(configFields.filter(f => f.type === 'secret').map(f => f.key));

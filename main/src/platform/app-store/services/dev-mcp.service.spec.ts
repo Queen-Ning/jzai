@@ -219,6 +219,23 @@ describe('DevMcpService prompts（MC14 / T-P-21）', () => {
 
   afterEach(() => fs.rmSync(base, { recursive: true, force: true }));
 
+  // 47 T-A-13：initialize 的 instructions 由首方包的 mcp/instructions.md 拼成
+  it('instructions: joins mcp/instructions.md of active first-party apps in install order, skipping third-party and empty ones', async () => {
+    write('A', 'mcp/instructions.md', '先调用 es_start。\n');
+    write('B', 'mcp/instructions.md', '第三方的说明');
+    write('D', 'mcp/instructions.md', '   ');
+    const { service } = setup([
+      { key: 'A', appId: 'io.jzai.a' },
+      { key: 'B', appId: 'com.other.b', caps: [] },
+      { key: 'D', appId: 'io.jzai.d' },
+    ]);
+    await expect(service.instructions()).resolves.toBe('【io.jzai.a】\n先调用 es_start。');
+    write('A', 'mcp/instructions.md', 'x'.repeat(5000));
+    expect((await service.instructions())!.length).toBe('【io.jzai.a】\n'.length + 4000);
+    fs.rmSync(path.join(roots.A, 'mcp'), { recursive: true });
+    await expect(service.instructions()).resolves.toBeUndefined();
+  });
+
   // T-P-21-C02
   it('C02: lists only prompts of active first-party apps, with description and arguments', async () => {
     write('B', 'prompts/p_two.md', prompt('name: p_two\ndescription: 第三方', 'x'));

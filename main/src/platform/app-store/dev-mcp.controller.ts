@@ -142,12 +142,16 @@ export class DevMcpController {
     method: string, params: any, actorId: string, scopes: readonly string[], issuedBy: string,
   ): Promise<unknown> {
     switch (method) {
-      case 'initialize':
+      case 'initialize': {
+        // 47 T-A-13：首方包的 mcp/instructions.md（如企业套件：先调用 es_start、按构建手册进行）作为 instructions
+        const instructions = await this.devMcp.instructions().catch(() => undefined);
         return {
           protocolVersion: '2024-11-05',
           capabilities: { tools: {}, resources: {}, prompts: {} },
           serverInfo: { name: 'jianzhi-dev-mcp', version: '1.0.0' },
+          ...(instructions ? { instructions } : {}),
         };
+      }
       case 'ping':
         return {};
       case 'tools/list':

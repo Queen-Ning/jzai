@@ -764,6 +764,8 @@ export class AppPlatformService {
       PLATFORM_CAP_NOT_FIRST_PARTY: 'platform:*（如 platform:temporal）是平台组件通道，仅首方包可声明，请移除',
       LICENSE_POLICY_NOT_FIRST_PARTY: 'licensePolicy.onExpired "readonly" 仅首方包可用，请改为 "deactivate" 或删除 licensePolicy',
       INBOX_ACTION_HANDLER_UNKNOWN: 'inbox.actionHandler 须写成 "Class.method"，并列在 backend.controllers[].handlers 中',
+      DOWNLOAD_HANDLER_UNKNOWN: 'downloads.handler 须写成 "Class.method"，并列在 backend.controllers[].handlers 中',
+      DOWNLOADS_NOT_FIRST_PARTY: 'downloads（公开下载路由）仅首方包可声明，请移除',
       PERM_GROUP_INVALID: 'permissions[].group 只能取 function、operation、scope、field、other（审批与联动调整归 operation），或不写（按 other）',
       PERM_TOO_MANY: '单个应用最多 500 个权限项：合并同类权限，或把功能拆到多个应用',
       PERM_MANY: '权限项超过 300 个时设置页难以维护：考虑合并同类权限，或把功能拆到多个应用',

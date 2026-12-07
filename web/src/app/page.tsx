@@ -2,6 +2,8 @@
 
 import { useState, useCallback, useEffect, useRef, startTransition } from 'react';
 import Sidebar from '@/components/Sidebar';
+import ChatBubble from '@/components/ChatBubble';
+import { chatLayoutFor } from '@/lib/chat-layout';
 import ChatInput from '@/components/ChatInput';
 import ChatMessages from '@/components/ChatMessages';
 import ContextIndicator from '@/components/ContextIndicator';
@@ -308,17 +310,23 @@ export default function Home() {
   }, [token]);
 
   // 激活面板：未打开则并入 openPanels（需求5 去重），置为当前；
-  // 面板绑定了智能体（DB agent_id 列）则随激活切换（需求4）
+  // 面板绑定了智能体（DB agent_id 列）则随激活切换（需求4）。
+  // 界面微调 2026-12-06：切到另一个面板时，绑定了智能体的为分栏（对话框停靠在右侧，原来的方式），
+  // 没有绑定的为最大化（对话框收起为图标）；再点当前面板不改布局，用户用 ⛶/◧ 切换的照旧
   const activatePanel = useCallback((id: string) => {
     setOpenPanels(prev => prev.includes(id) ? prev : [...prev, id]);
-    setActivePanelId(id);
     const panel = sidebarPanels.find(p => p.id === id);
+    if (id !== activePanelId) {
+      setExpanded(chatLayoutFor(panel) === 'maximized');
+      setShowFloating(false);
+    }
+    setActivePanelId(id);
     const agentId = panel?.agentId;
     if (agentId) {
       setActiveAgent(agentId);
       setChatStarted(true);
     }
-  }, [sidebarPanels]);
+  }, [sidebarPanels, activePanelId]);
 
   // 关闭单个面板：关的是激活 tab 时激活其右侧邻居（无右侧则左侧）；
   // 全部关完回全屏对话页——保留当前对话与智能体（需求3）
@@ -488,13 +496,15 @@ export default function Home() {
       },
     };
     const boundAgent = panel.agentId ?? undefined;
+    // 对话框收起为图标时（没有绑定智能体的面板为最大化）打开浮窗，让用户看到面板发起的对话
+    if (expanded) setShowFloating(true);
     if (boundAgent && boundAgent !== activeAgent) {
       handleAgentSelect(boundAgent);
       setPendingInput({ text: msg.text, extraContext });
       return;
     }
     handleSend(msg.text, extraContext);
-  }, [activeAgent, handleAgentSelect, handleSend]);
+  }, [activeAgent, handleAgentSelect, handleSend, expanded]);
 
   /**
    * MC06：按面板 id 打开面板并带上面板内路由（地址栏深链与 sdk.nav.open 共用）。
@@ -941,11 +951,9 @@ export default function Home() {
           />
         )}
 
-        {/* Floating chat bubble */}
+        {/* 收起的对话框：与侧栏「对话」同一图标，可拖动（界面微调 2026-12-06） */}
         {isFloating && !showFloating && (
-          <button onClick={() => setShowFloating(true)}
-            className="absolute right-5 bottom-5 w-12 h-12 rounded-full bg-indigo-600 text-white flex items-center justify-center text-xl shadow-lg hover:scale-105 transition-transform z-40"
-            title="打开对话">💬</button>
+          <ChatBubble onOpen={() => setShowFloating(true)} title="打开对话（可拖动）" />
         )}
 
         <FloatingPanel visible={isFloating && showFloating} onClose={() => setShowFloating(false)} onDock={() => { setExpanded(false); setShowFloating(false); }}>

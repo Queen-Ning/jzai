@@ -305,14 +305,16 @@ export class UpdateService {
       this.progress.phase = 'installing';
       for (const s of steps) {
         if (s.tar) {
-          // 解压前校验 tar 内路径布局：必须是 main/... 或 web/... 开头，否则叠加到错误位置且静默无错
-          const listing = execSync(`tar -tzf ${s.tar} | head -5`, { encoding: 'utf8' }).trim().split('\n');
+          // 解压前校验 tar 内路径布局：必须是 main/... 或 web/... 开头，否则叠加到错误位置且静默无错。
+          // 不能用 head/wc 管道——Windows 原生环境没有这两个命令（tar 是 Win10+ 自带的 bsdtar，可用）；
+          // 取完整清单后在 JS 内截取/计数（maxBuffer 放大以容纳全量包的文件清单）。
+          const listing = execSync(`tar -tzf "${s.tar}"`, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
+            .split('\n').map(l => l.trim()).filter(Boolean);
           const expectedPrefix = `${s.comp}/`;
           const layoutOk = listing.length > 0 && listing.every(l => l.startsWith(expectedPrefix) || l === expectedPrefix);
-          const fileCount = Number(execSync(`tar -tzf ${s.tar} | wc -l`, { encoding: 'utf8' }).trim());
-          this.logger.log(`[OTA][${s.comp}] 解压 ${s.kind} 包: ${fileCount} 个文件, 布局校验=${layoutOk ? 'OK' : '异常: ' + listing.join(', ')}`);
+          this.logger.log(`[OTA][${s.comp}] 解压 ${s.kind} 包: ${listing.length} 个文件, 布局校验=${layoutOk ? 'OK' : '异常: ' + listing.slice(0, 5).join(', ')}`);
           if (!layoutOk) throw new Error(`${s.comp} 升级包路径布局异常（期望 ${expectedPrefix}*，实际首项 ${listing[0] || '(空)'}）——未解压，服务保持原状`);
-          execSync(`tar -xzf ${s.tar} -C ${appDir}`, { stdio: 'pipe' });
+          execSync(`tar -xzf "${s.tar}" -C "${appDir}"`, { stdio: 'pipe' });
           // 解压后抽查关键文件存在性
           const probe = s.comp === 'main' ? path.join(appDir, 'main', 'dist', 'main.js') : path.join(appDir, 'web', 'server.js');
           this.logger.log(`[OTA][${s.comp}] 解压完成, 关键文件 ${probe} 存在=${fs.existsSync(probe)}`);

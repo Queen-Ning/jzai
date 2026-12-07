@@ -42,6 +42,8 @@ import { parseManifestCapabilities } from './services/app-capability.service';
 import { ToolBridgeService } from '../../agent/tool-bridge/tool-bridge.service';
 import { Public } from '../auth/public.decorator';
 import { memStorage } from './dto/mem-storage';
+import { isFirstPartyAppId } from './first-party';
+import { DOWNLOAD_TOKEN_FORMAT, downloadHeaders, parseDownloadResult } from './runtime/app-download';
 
 @Controller('api/app-store')
 export class AppStoreController {
@@ -551,6 +553,51 @@ export class AppStoreController {
     // 不能用 listAssets（仅列根目录）匹配，否则一律回落 octet-stream 导致模块加载失败。
     res.setHeader('Content-Type', this.assets.mimeOf(assetPath));
     res.send(data);
+  }
+
+  // ------------------------------------------------------------------
+  // Downloads（47 T-A-19：首方包签发的一次性下载，票据即凭据）
+  // ------------------------------------------------------------------
+
+  /**
+   * GET /api/app-store/apps/:appId/downloads/:token
+   *
+   * Public：IDE 中的 Agent 用 curl 下载（如企业套件的需求说明书技能），不带登录 Cookie 或令牌。
+   * 只对首方包、且 manifest 声明了 downloads.handler（须在 handlers 白名单中）时可用；
+   * 以 { input: { token } } 调用该 handler（invocation 没有主体），票据的签发、有效期与次数由应用核对，
+   * 无效时应用抛出 404 一类的错误。返回 { data, contentType?, filename? }，作为附件返回、不缓存。
+   * 授权到期、停用排空与降级的检查与 invoke 通道相同。
+   */
+  @Public()
+  @Get('apps/:appId/downloads/:token')
+  async downloadFile(
+    @Param('appId') appId: string,
+    @Param('token') token: string,
+    @Res() res: Response,
+  ) {
+    if (!DOWNLOAD_TOKEN_FORMAT.test(token ?? '')) throw new NotFoundException();
+    const app = await this.registry.findOne(appId);
+    const handler = app?.manifest?.downloads?.handler;
+    if (!app || !handler || !isFirstPartyAppId(app.manifest?.appId ?? appId) || !HANDLER_FORMAT.test(handler)) {
+      throw new NotFoundException();
+    }
+    const license = assertAppCallable(appId, app, {
+      isDraining: id => this.activation.isDraining(id),
+      isDegraded: id => this.companions.isDegraded(id),
+    });
+    assertHandlerDeclared(app, handler);
+    const call = getHandlerFunction(this.loader.getModuleRef(appId), appId, handler);
+    const invocation = buildInvocation(appId, app, undefined, license, {
+      toolBridge: () => this.moduleRef.get(ToolBridgeService, { strict: false }),
+      connections: (id, p) => this.connectionBindings.createClient(id, p),
+    });
+    const file = parseDownloadResult(await call({ input: { token } }, invocation));
+    if (!file) {
+      this.logger.warn(`downloads.handler ${handler} of ${appId} returned an invalid file`);
+      throw new HttpException('App returned an invalid download', HttpStatus.BAD_GATEWAY);
+    }
+    for (const [k, v] of Object.entries(downloadHeaders(file))) res.setHeader(k, v);
+    res.status(200).end(file.data);
   }
 
   // ------------------------------------------------------------------

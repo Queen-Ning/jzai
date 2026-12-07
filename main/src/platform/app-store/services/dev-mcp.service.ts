@@ -41,6 +41,9 @@ const PROMPT_ARGUMENT_NAME = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
 const PROMPT_MAX_ARGUMENTS = 5;
 const PROMPT_MAX_INCLUDES = 3;
 export const PROMPT_ARGUMENT_MAX_CHARS = 2000;
+/** initialize 的 instructions（47 T-A-13）：每个包的 mcp/instructions.md 与合计的字数上限 */
+const INSTRUCTIONS_FILE_MAX_CHARS = 4000;
+const INSTRUCTIONS_TOTAL_MAX_CHARS = 8000;
 export const PROMPT_INCLUDE_MAX_BYTES = 100 * 1024;
 
 export interface PromptArgument {
@@ -319,6 +322,32 @@ export class DevMcpService {
 
   private async resourceRoots(): Promise<string[]> {
     return (await this.sourceApps()).map(a => a.root);
+  }
+
+  // ── initialize 的 instructions（47 T-A-13：首方包 mcp/instructions.md，来源与资源相同）──
+
+  /**
+   * 已激活首方包的 mcp/instructions.md 按安装顺序拼成 initialize 的 instructions（每段前写包的应用号）；每个文件至多 4000 字、
+   * 合计至多 8000 字，超过的截断；没有时为 undefined（initialize 不带 instructions）
+   */
+  async instructions(): Promise<string | undefined> {
+    const parts: string[] = [];
+    let total = 0;
+    for (const { appId, root } of await this.sourceApps()) {
+      const file = path.join(root, 'mcp', 'instructions.md');
+      try {
+        if (!fs.existsSync(file) || !fs.statSync(file).isFile()) continue;
+        const text = fs.readFileSync(file, 'utf-8').trim().slice(0, INSTRUCTIONS_FILE_MAX_CHARS);
+        if (!text) continue;
+        const part = `【${appId}】\n${text}`;
+        if (total + part.length > INSTRUCTIONS_TOTAL_MAX_CHARS) break;
+        parts.push(part);
+        total += part.length;
+      } catch (err) {
+        this.warnOnce(`instructions of ${appId} ignored: ${(err as Error).message}`);
+      }
+    }
+    return parts.length ? parts.join('\n\n') : undefined;
   }
 
   // ── prompts（MC14：首方包 prompts/*.md，来源与资源相同）──

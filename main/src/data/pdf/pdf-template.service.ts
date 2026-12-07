@@ -48,7 +48,9 @@ export class PdfTemplateService implements OnModuleInit {
     const existingIds = new Set(existing.map(t => t.id));
     let seeded = 0;
 
-    const files = fs.readdirSync(seedDir).filter(f => f.endsWith('.yaml') || f.endsWith('.yml'));
+    // 排除 macOS AppleDouble（._*，二进制垃圾，yaml 解析必报 null byte）等隐藏文件——
+    // 旧安装包曾把打包机的 ._ 残留带入 config/pdf-templates
+    const files = fs.readdirSync(seedDir).filter(f => !f.startsWith('.') && (f.endsWith('.yaml') || f.endsWith('.yml')));
     for (const file of files) {
       try {
         const content = fs.readFileSync(path.join(seedDir, file), 'utf-8');
