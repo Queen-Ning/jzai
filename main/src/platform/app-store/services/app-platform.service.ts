@@ -26,6 +26,10 @@ import { HOSTED_BY_TAG_PREFIX } from '../app-state';
 import { AppAuditService } from './app-audit.service';
 import { AppGrantService } from './app-grant.service';
 import { loadActiveUser, userPrincipalOf } from './active-user';
+import {
+  MANAGER_CHAIN_USERS_LIMIT, checkUserIds, listOrgUsers, managerChains, managersOf, searchOrg,
+  type OrgSearchQuery, type OrgSearchResult, type OrgUsers, type OrgUsersQuery,
+} from './host-org';
 import { AppConfigService } from '../../../config/app-config.service';
 import { TemporalNotEnabledError, resolveTemporalSettings } from '../../system/temporal-config';
 import type {
@@ -138,6 +142,15 @@ export interface AppPlatformFacade {
      * 只返回在用的用户；每次最多 100 个用户，查不到的为空数组。
      */
     listUserManagers(userIds: string[]): Promise<Record<string, string[]>>;
+    /**
+     * 组织查询（企业套件 48 T-W-02，运行时流程的审批人规则）：按指定用户、角色、岗位（资料 position）、部门（成员或负责人，
+     * 可含下级部门、可先向上第 N 级）取并集，可再限定在某些部门内（within）；排除停用与 OEM 影子用户；按 id 排序最多 500 人
+     */
+    listOrgUsers(query: OrgUsersQuery): Promise<OrgUsers>;
+    /** 第 1 至 depth 级上级（每一级同 listUserManagers；到顶或出现环时停止）；每次最多 100 个用户，depth 为 1 至 10 */
+    listUserManagerChains(userIds: string[], depth: number): Promise<Record<string, string[][]>>;
+    /** 按关键字查用户、角色、部门、岗位（分页，给出总数；用户排除停用的），或按编号取名称（用户带 active） */
+    searchOrg(query: OrgSearchQuery): Promise<OrgSearchResult>;
   };
   /**
    * Temporal 平台组件（platform:temporal，MC13）：只返回连接参数，主台不引用 Temporal SDK。
@@ -175,6 +188,7 @@ export interface TemporalConnectionOptions {
 export { HOSTED_BY_TAG_PREFIX };
 export const PERMISSION_HOLDERS_LIMIT = 500;
 export const USER_MANAGERS_LIMIT = 100;
+export { MANAGER_CHAIN_USERS_LIMIT };
 
 export interface HostedAppInfo {
   appId: string;
@@ -272,6 +286,9 @@ export class AppPlatformService {
         listPermissionHolders: (appId, permissionId, opts) =>
           this.listPermissionHolders(caller, appId, permissionId, opts),
         listUserManagers: userIds => this.listUserManagers(caller, userIds),
+        listOrgUsers: query => this.listOrgUsers(caller, query),
+        listUserManagerChains: (userIds, depth) => this.listUserManagerChains(caller, userIds, depth),
+        searchOrg: query => this.searchOrg(caller, query),
       };
     }
     if (caps.includes('platform:temporal')) {
@@ -434,53 +451,39 @@ export class AppPlatformService {
    * 本人是所在部门的负责人时取上级部门的负责人。结果只含在用的用户。
    */
   private async listUserManagers(caller: string, userIds: string[]): Promise<Record<string, string[]>> {
-    if (!Array.isArray(userIds) || userIds.some(id => typeof id !== 'string')) {
-      throw new BadRequestException('userIds must be an array of strings');
-    }
-    const ids = [...new Set(userIds)];
-    if (ids.length > USER_MANAGERS_LIMIT) throw new BadRequestException(`At most ${USER_MANAGERS_LIMIT} users per call`);
-    const out: Record<string, string[]> = Object.fromEntries(ids.map(id => [id, [] as string[]]));
+    const ids = checkUserIds(userIds, USER_MANAGERS_LIMIT);
+    const out = await managersOf(this.db, ids);
     if (!ids.length) return out;
-    const { rows } = await this.db.query(
-      `WITH u AS (SELECT unnest($1::text[]) AS user_id),
-       heads AS (
-         SELECT d.id AS dept_id, d.parent_id, d.head_user_id AS head FROM jz_departments d WHERE d.head_user_id IS NOT NULL
-         UNION
-         SELECT d.id, d.parent_id, m.user_id FROM jz_departments d
-           JOIN jz_department_members m ON m.department_id = d.id AND m.role = 'head'
-       ),
-       profile AS (
-         SELECT u.user_id, p.manager_id AS manager, 1 AS rank FROM u
-           JOIN jz_user_profiles p ON p.user_id = u.user_id WHERE p.manager_id IS NOT NULL AND p.manager_id <> u.user_id
-       ),
-       dept AS (
-         SELECT u.user_id, h.head AS manager, 2 AS rank FROM u
-           JOIN jz_department_members dm ON dm.user_id = u.user_id
-           JOIN heads h ON h.dept_id = dm.department_id WHERE h.head <> u.user_id
-       ),
-       parent AS (
-         SELECT u.user_id, ph.head AS manager, 3 AS rank FROM u
-           JOIN heads own ON own.head = u.user_id
-           JOIN heads ph ON ph.dept_id = own.parent_id WHERE ph.head <> u.user_id
-       ),
-       c AS (SELECT * FROM profile UNION ALL SELECT * FROM dept UNION ALL SELECT * FROM parent)
-       SELECT c.user_id, c.manager, c.rank FROM c JOIN jz_users mu ON mu.id = c.manager
-       WHERE mu.status <> 'disabled'
-       ORDER BY c.user_id, c.rank, c.manager`,
-      [ids],
-    );
-    const best = new Map<string, number>();
-    for (const r of rows as Array<{ user_id: string; manager: string; rank: number }>) {
-      const rank = Number(r.rank);
-      const top = best.get(r.user_id);
-      if (top !== undefined && rank > top) continue;
-      best.set(r.user_id, rank);
-      if (!out[r.user_id].includes(r.manager)) out[r.user_id].push(r.manager);
-    }
     await this.audit().log(caller, 'host_list_user_managers', null, {
       count: ids.length, found: Object.values(out).filter(m => m.length).length,
     });
     return out;
+  }
+
+  /** 组织查询（48 T-W-02）：见 host-org.ts；审计记条件的规模与结果数，不记用户编号以外的个人信息 */
+  private async listOrgUsers(caller: string, query: OrgUsersQuery): Promise<OrgUsers> {
+    const { userIds, truncated, query: q } = await listOrgUsers(this.db, query);
+    await this.audit().log(caller, 'host_list_org_users', null, {
+      userIds: q.userIds.length, roleIds: q.roleIds, positions: q.positions.length,
+      departments: q.departments.map(d => d.id), within: q.within?.ids ?? null, among: q.among?.length ?? null, count: userIds.length, truncated,
+    });
+    return { userIds, truncated };
+  }
+
+  private async listUserManagerChains(caller: string, userIds: string[], depth: number): Promise<Record<string, string[][]>> {
+    const out = await managerChains(this.db, userIds, depth);
+    await this.audit().log(caller, 'host_list_user_manager_chains', null, {
+      count: Object.keys(out).length, depth, found: Object.values(out).filter(l => l.length).length,
+    });
+    return out;
+  }
+
+  private async searchOrg(caller: string, query: OrgSearchQuery): Promise<OrgSearchResult> {
+    const { items, total, query: q } = await searchOrg(this.db, query);
+    await this.audit().log(caller, 'host_search_org', null, {
+      kind: q.kind, keyword: q.keyword || null, ids: q.ids?.length ?? null, count: items.length, total,
+    });
+    return { items, total };
   }
 
   // ── market 原语实现 ──

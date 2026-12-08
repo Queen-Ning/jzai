@@ -16,6 +16,8 @@ export type AuditAction =
   | 'host_get_user_profile' | 'host_list_permission_holders'
   // 44 T-S3-09：流程审批升级时取用户的上级
   | 'host_list_user_managers'
+  // 企业套件 48 T-W-02：运行时流程审批人规则的组织查询
+  | 'host_list_org_users' | 'host_list_user_manager_chains' | 'host_search_org'
   // MC11：订阅授权与运行联动
   | 'license_import' | 'license_readonly' | 'license_deactivated' | 'license_restored' | 'license_restore_blocked'
   // MC16：隔离插件运行平台（app_id 为首方宿主，detail 记托管应用、制品与摘要；不记插件输入输出与密钥）
