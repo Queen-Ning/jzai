@@ -1,10 +1,11 @@
 @import "tailwindcss";
+/* 统一外观配置中心：令牌层 → 绑定层（新增，可随时调整） */
+@import "../styles/tokens.css";
+@import "../styles/theme-bind.css";
 
 @theme inline {
   --color-background: hsl(var(--background));
   --color-foreground: hsl(var(--foreground));
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
 
   --color-card: hsl(var(--card));
   --color-card-foreground: hsl(var(--card-foreground));
@@ -41,43 +42,187 @@
 }
 
 :root {
+  /* 选中态（侧栏/页签）默认跟随主题色，可在「外观」里单独指定 */
+  --jz-active-bg: var(--jz-color-indigo-50, #eef2ff);
+  --jz-active-fg: var(--jz-color-indigo-600, #4f46e5);
+
+  /* ── 全站语义色（统一钩子）─────────────────────────
+     组件里请用 bg-[var(--jz-card)] / text-[var(--jz-fg)] 这类任意值类，
+     不要在组件内写死 #fff / #374151。换肤、深色、租户定制都改这里一处。
+     .jz-dash 内有同名变量，作用域更窄，优先级更高（仪表盘双主题）。 */
+  --jz-bg: #f9fafb;
+  --jz-card: #ffffff;
+  --jz-fg: #374151;
+  --jz-strong: #1f2937;
+  --jz-muted: #6b7280;
+  --jz-faint: #9ca3af;
+  --jz-border: #e5e7eb;
+  --jz-border-soft: #f3f4f6;
+  --jz-accent: var(--jz-color-indigo-600, #4f46e5);
+  --jz-accent-soft: var(--jz-color-indigo-50, #eef2ff);
+  --jz-overlay: rgba(255, 255, 255, 0.85);
+  /* 品牌标识：深色下需要提亮才能看清，组件把它挂在 <img> 上即可 */
+  --jz-logo-filter: none;
   --radius: 0.5rem;
 
   /* Light theme — clean white + indigo accent (matches main platform) */
-  --background: 0 0% 100%;
-  --foreground: 0 0% 9%;
-  --card: 0 0% 100%;
-  --card-foreground: 0 0% 9%;
-  --popover: 0 0% 100%;
-  --popover-foreground: 0 0% 9%;
-  --primary: 239 84% 67%;
-  --primary-foreground: 0 0% 100%;
-  --secondary: 220 14% 96%;
-  --secondary-foreground: 0 0% 9%;
-  --muted: 220 14% 96%;
-  --muted-foreground: 220 9% 46%;
-  --accent: 220 14% 96%;
-  --accent-foreground: 0 0% 9%;
-  --destructive: 0 84% 60%;
-  --border: 220 13% 91%;
-  --input: 220 13% 91%;
-  --ring: 239 84% 67%;
-  --accent-blue: 220 40% 50%;
+  --background: var(--jz-hsl-background, 0 0% 100%);
+  --foreground: var(--jz-hsl-foreground, 0 0% 9%);
+  --card: var(--jz-hsl-card, 0 0% 100%);
+  --card-foreground: var(--jz-hsl-card-foreground, 0 0% 9%);
+  --popover: var(--jz-hsl-popover, 0 0% 100%);
+  --popover-foreground: var(--jz-hsl-popover-foreground, 0 0% 9%);
+  --primary: var(--jz-hsl-primary, 239 84% 67%);
+  --primary-foreground: var(--jz-hsl-primary-foreground, 0 0% 100%);
+  --secondary: var(--jz-hsl-secondary, 220 14% 96%);
+  --secondary-foreground: var(--jz-hsl-secondary-foreground, 0 0% 9%);
+  --muted: var(--jz-hsl-muted, 220 14% 96%);
+  --muted-foreground: var(--jz-hsl-muted-foreground, 220 9% 46%);
+  --accent: var(--jz-hsl-accent, 220 14% 96%);
+  --accent-foreground: var(--jz-hsl-accent-foreground, 0 0% 9%);
+  --destructive: var(--jz-hsl-destructive, 0 84% 60%);
+  --border: var(--jz-hsl-border, 220 13% 91%);
+  --input: var(--jz-hsl-input, 220 13% 91%);
+  --ring: var(--jz-hsl-ring, 239 84% 67%);
+  --accent-blue: var(--jz-hsl-accent-blue, 220 40% 50%);
 
-  --sidebar: 220 14% 96%;
-  --sidebar-foreground: 0 0% 9%;
-  --sidebar-primary: 239 84% 67%;
-  --sidebar-primary-foreground: 0 0% 100%;
-  --sidebar-accent: 220 14% 94%;
-  --sidebar-accent-foreground: 0 0% 9%;
-  --sidebar-border: 220 13% 91%;
-  --sidebar-ring: 239 84% 67%;
+  --sidebar: var(--jz-hsl-sidebar, 220 14% 96%);
+  --sidebar-foreground: var(--jz-hsl-sidebar-foreground, 0 0% 9%);
+  --sidebar-primary: var(--jz-hsl-sidebar-primary, 239 84% 67%);
+  --sidebar-primary-foreground: var(--jz-hsl-sidebar-primary-foreground, 0 0% 100%);
+  --sidebar-accent: var(--jz-hsl-sidebar-accent, 220 14% 94%);
+  --sidebar-accent-foreground: var(--jz-hsl-sidebar-accent-foreground, 0 0% 9%);
+  --sidebar-border: var(--jz-hsl-sidebar-border, 220 13% 91%);
+  --sidebar-ring: var(--jz-hsl-sidebar-ring, 239 84% 67%);
 }
 
 body {
   background: hsl(var(--background));
   color: hsl(var(--foreground));
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: var(--jz-font-sans, Arial, Helvetica, sans-serif);
+}
+
+/* ══════════ 界面明暗 ══════════
+   「设置 → 外观 → 界面明暗」写 html[data-jz-appearance]。
+   两层都要动：
+   1）--jz-hsl-* 控制 body / 卡片 / 边框这类语义色；
+   2）--color-white 与灰阶要整体反转 —— 平台组件大量直接写 bg-white / text-gray-800，
+      不一并处理的话，body 变深了但每个容器仍是白底，看起来像没生效。 */
+html[data-jz-appearance="dark"] {
+  color-scheme: dark;
+  --jz-hsl-background: 222 20% 8%;
+  --jz-hsl-foreground: 210 20% 92%;
+  --jz-hsl-card: 222 20% 11%;
+  --jz-hsl-card-foreground: 210 20% 92%;
+  --jz-hsl-popover: 222 20% 12%;
+  --jz-hsl-popover-foreground: 210 20% 92%;
+  --jz-hsl-secondary: 222 18% 16%;
+  --jz-hsl-secondary-foreground: 210 20% 92%;
+  --jz-hsl-muted: 222 18% 16%;
+  --jz-hsl-muted-foreground: 215 16% 64%;
+  --jz-hsl-accent: 222 18% 18%;
+  --jz-hsl-accent-foreground: 210 20% 92%;
+  --jz-hsl-border: 222 15% 22%;
+  --jz-hsl-input: 222 15% 22%;
+  --jz-hsl-sidebar: 222 22% 10%;
+  --jz-hsl-ring: 239 84% 67%;
+
+  /* Tailwind 色板反相：白变深底，灰阶逐级提亮 */
+  --color-white: #12151a;
+  --color-gray-50: #0f1215;
+  --color-gray-100: #161a20;
+  --color-gray-200: #232830;
+  --color-gray-300: #333a44;
+  --color-gray-400: #7b8593;
+  --color-gray-500: #9aa4b2;
+  --color-gray-600: #b4bdc9;
+  --color-gray-700: #c2cad6;
+  --color-gray-800: #dde3ec;
+  --color-gray-900: #eef2f7;
+  --color-slate-200: #232830;
+
+  /* 语义色反相：组件用 var(--jz-*) 的地方自动跟随 */
+  --jz-bg: #0d1014;
+  --jz-card: #12151a;
+  --jz-fg: #c2cad6;
+  --jz-strong: #eef2f7;
+  --jz-muted: #9aa4b2;
+  --jz-faint: #6c7683;
+  --jz-border: #232830;
+  --jz-border-soft: #1a1f26;
+  --jz-overlay: rgba(18, 21, 26, 0.85);
+  /* 品牌色深色适配：
+     indigo-50/100/200 是浅底色（选中/hover/标签），深色下必须压下去，否则一片发亮；
+     indigo-600 保持不动 —— 它主要当按钮底色撑白字，提亮会让白字糊掉；
+     选中态单独给深底 + 亮字，在深背景上有足够对比。 */
+  /* 用 color-mix 从主题色派生，而不是写死紫色 —— 否则换主题色时这里不跟随。
+     比例：主题色 16~36% 混近黑底，保证是「深色系的同色」而不是灰。 */
+  --color-indigo-50: color-mix(in srgb, var(--jz-color-indigo-600) 16%, #0d1014);
+  --color-indigo-100: color-mix(in srgb, var(--jz-color-indigo-600) 24%, #0d1014);
+  --color-indigo-200: color-mix(in srgb, var(--jz-color-indigo-600) 34%, #0d1014);
+  --jz-active-bg: color-mix(in srgb, var(--jz-color-indigo-600) 30%, #0d1014);
+  --jz-active-fg: color-mix(in srgb, var(--jz-color-indigo-600) 55%, #ffffff);
+
+  /* 深色下彩色 logo 容易糊在暗底里，提亮一档并略增对比 */
+  --jz-logo-filter: brightness(1.15) contrast(1.05);
+}
+
+/* 强调色文字在深色底上要提亮。
+   indigo-600/700 当背景能撑白字，但当文字压在近黑背景上时对比度不够
+   （外观面板的选中项、链接、图标都踩过）。这里只改文字色的 class，不动背景。 */
+html[data-jz-appearance="dark"] [class~="text-indigo-600"],
+html[data-jz-appearance="dark"] [class~="text-indigo-700"] {
+  color: color-mix(in srgb, var(--jz-color-indigo-600) 62%, #ffffff);
+}
+html[data-jz-appearance="dark"] [class~="text-indigo-800"],
+html[data-jz-appearance="dark"] [class~="text-indigo-900"] {
+  color: color-mix(in srgb, var(--jz-color-indigo-600) 45%, #ffffff);
+}
+
+/* 实心主色底上的文字永远是白。
+   深色模式把 --color-white 反相成深色后，bg-indigo-600 上的白字/白图标会变成深色，
+   在中等饱和的紫底上几乎看不见（头像首字母、发送按钮都踩过）。
+   这里按 class 精确词匹配（~=），不会误伤 bg-indigo-50 这类浅底色。 */
+html[data-jz-appearance="dark"] [class~="bg-indigo-500"],
+html[data-jz-appearance="dark"] [class~="bg-indigo-600"],
+html[data-jz-appearance="dark"] [class~="bg-indigo-700"],
+html[data-jz-appearance="dark"] [class~="bg-blue-600"],
+html[data-jz-appearance="dark"] [class~="bg-emerald-600"],
+html[data-jz-appearance="dark"] [class~="bg-red-500"],
+html[data-jz-appearance="dark"] [class~="bg-red-600"] {
+  --color-white: #ffffff;
+}
+
+/* 固定品牌底色作用域：深蓝渐变这类不随明暗变化的面，
+   里面的白字必须永远是白，否则反相后深底压深字，完全看不清。
+   用法：给这块容器加 className="jz-brand-surface"。 */
+.jz-brand-surface {
+  --color-white: #ffffff;
+  --color-gray-50: #f9fafb;
+  --color-gray-100: #f3f4f6;
+  --color-gray-200: #e5e7eb;
+  --color-gray-300: #d1d5db;
+  --color-gray-400: #9ca3af;
+  --color-gray-500: #6b7280;
+  --color-gray-600: #4b5563;
+  --color-gray-700: #374151;
+  --color-gray-800: #1f2937;
+  --color-gray-900: #111827;
+}
+
+/* 品牌标识统一钩子：组件加 className="jz-brand-logo" 即可自动跟随明暗 */
+.jz-brand-logo {
+  filter: var(--jz-logo-filter);
+  transition: filter 0.2s ease;
+}
+
+/* 代码块：本身就是深底浅字，不参与明暗反相。
+   组件里写的是 [&_pre]:bg-gray-900，深色模式把 --color-gray-900 反相成近白后，
+   代码块会变成「浅底 + 浅绿字」，比主题色问题更刺眼。这里统一压回深底。 */
+html[data-jz-appearance="dark"] pre {
+  background-color: #0b0f14;
+  color: #b7e4c7;
+  border-color: #1a1f26;
 }
 
 /* 移动端：用动态视口高度，避免地址栏伸缩导致布局抖动 */
@@ -102,7 +247,21 @@ body {
   --jz-accent: #4f46e5;      /* indigo-600 */
   --jz-accent-soft: #eef2ff; /* indigo-50 */
   --jz-overlay: rgba(255, 255, 255, 0.85);
+  /* 图表系列色（ChartWidget 从这里读，保证黑白主题切换时图表跟随） */
+  --jz-chart-1: #6366f1;
+  --jz-chart-2: #8b5cf6;
+  --jz-chart-3: #a78bfa;
+  --jz-chart-4: #c4b5fd;
+  --jz-chart-5: #e0e7ff;
+  --jz-chart-6: #f43f5e;
+  --jz-chart-7: #fb923c;
+  --jz-chart-8: #facc15;
+  --jz-chart-9: #34d399;
+  --jz-chart-10: #38bdf8;
+  --jz-chart-area: rgba(99, 102, 241, 0.12);
 }
+/* 全局深色时，仪表盘未显式指定主题的框架也跟随（否则 tab 栏、空态会留一片白） */
+html[data-jz-appearance="dark"] .jz-dash:not([data-dash-theme="light"]),
 .jz-dash.jz-dark {
   --jz-bg: #0b1020;          /* 深底 */
   --jz-card: #151b2e;
@@ -115,6 +274,18 @@ body {
   --jz-accent: #818cf8;      /* indigo-400 暗底下提亮 */
   --jz-accent-soft: #1e2647;
   --jz-overlay: rgba(21, 27, 46, 0.85);
+  /* 深色下提亮系列色，保证在深底上的对比度 */
+  --jz-chart-1: #818cf8;
+  --jz-chart-2: #22d3ee;
+  --jz-chart-3: #34d399;
+  --jz-chart-4: #facc15;
+  --jz-chart-5: #fb923c;
+  --jz-chart-6: #f472b6;
+  --jz-chart-7: #a78bfa;
+  --jz-chart-8: #38bdf8;
+  --jz-chart-9: #4ade80;
+  --jz-chart-10: #f87171;
+  --jz-chart-area: rgba(129, 140, 248, 0.18);
 }
 
 /* jz-dash 容器内表单控件跟随主题（背景/文字） */
@@ -124,4 +295,176 @@ body {
 }
 .jz-dash input::placeholder, .jz-dash textarea::placeholder {
   color: var(--jz-faint);
+}
+
+/* ── 侧栏动效（Kubai Icons 自带动效版）─────────────────────────────
+   图标自身的 hover 动效由 Kubai 库负责（眼睛压扁、天线弹出等），
+   这里只保留按钮底色过渡与 Logo 动效，不叠加缩放/位移/竖条/涟漪。 */
+
+nav > button,
+nav > div:not(.fixed) > button {
+  transition: background-color .22s ease, color .22s ease;
+}
+
+/* 激活态：图标染主题靛蓝 */
+nav > button[class*="bg-indigo-50"] > span > .kubai-icon,
+nav > div:not(.fixed) > button[class*="bg-indigo-50"] > span > .kubai-icon {
+  filter: brightness(0) saturate(100%) invert(30%) sepia(93%) saturate(2761%)
+          hue-rotate(234deg) brightness(97%) contrast(97%);
+}
+
+/* 按下轻微收缩 */
+nav > button:active,
+nav > div:not(.fixed) > button:active {
+  transform: scale(.96);
+}
+
+/* 左上角品牌 Logo：静态陈列，不加 hover/点击动效 */
+img[src="/logo.png"] {
+  transition: none !important;
+  animation: none !important;
+  transform: none !important;
+}
+
+/* ── AI员工自绘图标：hover 时头部点一下头 ──────────────────────────
+   不用缩放（放大后 AI 会顶到人头，显膨胀）；点头是部件级动作，
+   与库内 bot 眨眼、user-cog 转齿轮同一路数。 */
+@keyframes jz-cw-nod {
+  0%   { transform: translateY(0); }
+  45%  { transform: translateY(1.1px); }
+  100% { transform: translateY(0); }
+}
+
+/* 动效是否播放由「设置 → 外观 → 图标动效」决定（html[data-icon-trigger]） */
+html[data-icon-trigger="parent"] [data-kubai-trigger]:hover .jz-cw-head,
+html[data-icon-trigger="parent"] [data-kubai-trigger]:focus-visible .jz-cw-head,
+html[data-icon-trigger="hover"] svg:hover .jz-cw-head {
+  animation: jz-cw-nod .28s ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-kubai-trigger]:hover .jz-cw-head { animation: none; }
+}
+
+/* ── 技能（闪电）自绘图标：hover 时起跳挤压弹一下 ─────────────────
+   官方 zap 的 fx 是 a:[.15,1,.15,1]（线条连闪两下），观感廉价，已弃用。 */
+.jz-zap-bolt {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+}
+
+@keyframes jz-zap-jump {
+  0%   { transform: translateY(0) scale(1, 1); }
+  8%   { transform: translateY(0) scale(1.05, .92); }
+  42%  { transform: translateY(-1.6px) scale(.98, 1.03); }
+  70%  { transform: translateY(0) scale(1.03, .97); }
+  100% { transform: translateY(0) scale(1, 1); }
+}
+
+html[data-icon-trigger="parent"] [data-kubai-trigger]:hover .jz-zap-bolt,
+html[data-icon-trigger="parent"] [data-kubai-trigger]:focus-visible .jz-zap-bolt,
+html[data-icon-trigger="hover"] svg:hover .jz-zap-bolt {
+  animation: jz-zap-jump .72s cubic-bezier(.3, .7, .4, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-kubai-trigger]:hover .jz-zap-bolt { animation: none; }
+}
+
+/* 多彩模式：以主题色为基准的 8 档色相偏移 */
+.jz-hue-0 { filter: hue-rotate(0deg); }
+.jz-hue-1 { filter: hue-rotate(45deg); }
+.jz-hue-2 { filter: hue-rotate(90deg); }
+.jz-hue-3 { filter: hue-rotate(135deg); }
+.jz-hue-4 { filter: hue-rotate(180deg); }
+.jz-hue-5 { filter: hue-rotate(225deg); }
+.jz-hue-6 { filter: hue-rotate(270deg); }
+.jz-hue-7 { filter: hue-rotate(315deg); }
+
+/* ── 库图标的基础反馈 ───────────────────────────────────────
+   库自带 fx 数据的图标只有 66/1438（4.6%），其余悬停完全没反应。
+   这里补一层很克制的缩放（1.06，0.2s），只作用于 Kubai 图标；
+   自绘的技能/AI员工有自己的关键帧动画，不带 kubai-icon 类，不会被叠加。 */
+@keyframes jz-icon-nudge {
+  0%   { transform: scale(1); }
+  50%  { transform: scale(1.06); }
+  100% { transform: scale(1); }
+}
+
+.kubai-icon {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+html[data-icon-trigger="parent"] [data-kubai-trigger]:hover .kubai-icon,
+html[data-icon-trigger="parent"] [data-kubai-trigger]:focus-visible .kubai-icon,
+html[data-icon-trigger="hover"] svg.kubai-icon:hover {
+  animation: jz-icon-nudge .2s ease-out;
+}
+
+/* 库把 pointer-events 写在内联 style 上，需要 !important 才能让 :hover 生效 */
+html[data-icon-trigger="hover"] .kubai-icon {
+  pointer-events: auto !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-icon-trigger="parent"] [data-kubai-trigger]:hover .kubai-icon,
+  html[data-icon-trigger="hover"] svg.kubai-icon:hover { animation: none; }
+}
+
+/* 图标点击后不要留浏览器默认的黑色焦点框；
+   键盘导航（focus-visible）仍保留一圈主题色描边，保证可访问性 */
+.kubai-icon:focus,
+svg:focus {
+  outline: none;
+}
+
+.kubai-icon:focus-visible,
+svg:focus-visible {
+  outline: 2px solid var(--jz-color-indigo-500, #6366f1);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+/* ── 弹出层进场动画（下拉菜单、浮层）────────────────────────
+   弹出层大多用条件渲染，出场没法做过渡，只补进场，避免"啪"地出现。 */
+@keyframes jz-pop-in {
+  from { opacity: 0; transform: translateY(-4px) scale(0.98); }
+  to   { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.jz-pop-in {
+  animation: jz-pop-in 0.16s cubic-bezier(0.3, 0.7, 0.4, 1);
+  transform-origin: top center;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .jz-pop-in { animation: none; }
+}
+
+/* ── 页签栏横向滚动条 ───────────────────────────────────────
+   页签超出宽度时需要能看出"还有内容"，用 4px 的细条，
+   平时不抢眼，鼠标移上去加深；滚动条本身占位也在内容之外（overlay 风格）。 */
+.jz-tabs-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: #d1d5db transparent;
+  padding-bottom: 2px;
+}
+
+.jz-tabs-scroll::-webkit-scrollbar {
+  height: 4px;
+}
+
+.jz-tabs-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.jz-tabs-scroll::-webkit-scrollbar-thumb {
+  background: #e5e7eb;
+  border-radius: 999px;
+  transition: background 0.15s;
+}
+
+.jz-tabs-scroll::-webkit-scrollbar-thumb:hover {
+  background: #c7cdd6;
 }

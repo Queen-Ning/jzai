@@ -106,11 +106,11 @@ export default function SpreadsheetPanel({ openFileId, onFileOpened }: { openFil
   }
 
   return (
-    <div className="flex flex-col h-full">
+    <div className="jz-dash flex flex-col h-full">
       {/* Toolbar */}
-      <div className="flex items-center gap-2 px-4 py-2 bg-white border-b border-gray-200 shrink-0">
+      <div className="flex items-center gap-2 px-4 py-2 bg-[var(--jz-card)] border-b border-[var(--jz-border)] shrink-0">
         <select value={selected} onChange={e => { if (e.target.value) openFile(e.target.value); }}
-          className="text-sm border border-gray-200 rounded px-2 py-1 bg-white min-w-[200px]">
+          className="text-sm border border-[var(--jz-border)] rounded px-2 py-1 bg-[var(--jz-card)] text-[var(--jz-fg)] min-w-[200px]">
           <option value="">选择工作表...</option>
           {files.map(f => (
             <option key={f.fileId} value={f.fileId}>{f.filename}</option>

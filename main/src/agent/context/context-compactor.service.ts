@@ -95,10 +95,10 @@ ${transcript.slice(0, 8000)}`
       const turns = agent._contextConfig?.keepRecentTurns ?? 2;
       const recent = msgs.slice(-(turns * 2));
       agent.state.messages = [
-        ...(pinned ? [{ role: 'user', content: `[钉住状态 — 关键决策和进度，不可遗忘]\n\n${pinned}` },
-                       { role: 'assistant', content: '已记录，这些决策和数据我会持续遵守。' }] : []),
-        { role: 'user', content: `[上下文压缩摘要]\n\n${summary}` },
-        { role: 'assistant', content: '好的，我已了解之前的工作内容，继续。' },
+        ...(pinned ? [{ role: 'user', content: [{ type: 'text', text: `[钉住状态 — 关键决策和进度，不可遗忘]\n\n${pinned}` }] },
+                       { role: 'assistant', content: [{ type: 'text', text: '已记录，这些决策和数据我会持续遵守。' }] }] : []),
+        { role: 'user', content: [{ type: 'text', text: `[上下文压缩摘要]\n\n${summary}` }] },
+        { role: 'assistant', content: [{ type: 'text', text: '好的，我已了解之前的工作内容，继续。' }] },
         ...recent,
       ];
 

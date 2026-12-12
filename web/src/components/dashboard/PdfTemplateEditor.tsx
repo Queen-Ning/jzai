@@ -1,7 +1,10 @@
 'use client';
 
 import { useState } from 'react';
+import { createPortal } from 'react-dom';
 import { getMainUrl } from '@/lib/env';
+import { Icon } from '@/components/ui/Icon';
+import IconPicker from '@/components/IconPicker';
 
 const MAIN_URL = getMainUrl();
 
@@ -164,7 +167,9 @@ export default function PdfTemplateEditor({ template, readOnly, onClose, onSave 
     setSections(updated);
   };
 
-  return (
+  // 用 portal 挂到 body：父级抽屉带 transform，会让 fixed 相对它定位，
+  // 弹窗就会偏到右侧，遮罩也盖不住左侧，点空白处会穿透到侧栏。
+  return createPortal(
     <div className="fixed inset-0 bg-black/30 flex items-center justify-center z-50" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div className="bg-white rounded-xl shadow-2xl w-[680px] max-h-[85vh] flex flex-col">
         {/* Header */}
@@ -173,7 +178,7 @@ export default function PdfTemplateEditor({ template, readOnly, onClose, onSave 
             {readOnly ? '查看模板' : template ? '编辑模板' : '新建模板'}
             {readOnly && <span className="ml-2 text-[10px] text-gray-400 font-normal">(只读)</span>}
           </h3>
-          <button onClick={onClose} className="text-gray-400 hover:text-gray-600 text-lg leading-none">✕</button>
+          <button onClick={onClose} className="text-gray-400 hover:text-gray-600 leading-none"><Icon name="x" size={16} /></button>
         </div>
 
         {/* Body — scrollable */}
@@ -181,19 +186,22 @@ export default function PdfTemplateEditor({ template, readOnly, onClose, onSave 
           {/* Basic info */}
           <div className="grid grid-cols-[auto_1fr] gap-3 items-start">
             <div className="relative">
-              <button onClick={() => !readOnly && setShowIconPicker(!showIconPicker)} disabled={readOnly}
-                className="w-12 h-12 rounded-lg border border-gray-200 flex items-center justify-center text-2xl hover:border-indigo-300 disabled:hover:border-gray-200">
-                {icon}
+              <button
+                onClick={() => !readOnly && setShowIconPicker(!showIconPicker)}
+                disabled={readOnly}
+                title="更换图标"
+                className="w-12 h-12 rounded-lg border border-gray-200 flex items-center justify-center text-gray-600 hover:border-indigo-400"
+              >
+                {icon.startsWith('kubai:')
+                  ? <Icon name={icon.slice(6)} size={22} />
+                  : <span className="text-[22px] leading-none">{icon}</span>}
               </button>
               {showIconPicker && !readOnly && (
-                <div className="absolute top-14 left-0 bg-white border border-gray-200 rounded-lg shadow-lg p-2 grid grid-cols-8 gap-1 z-10">
-                  {ICONS.map(i => (
-                    <button key={i} onClick={() => { setIcon(i); setShowIconPicker(false); }}
-                      className="w-8 h-8 rounded hover:bg-gray-100 flex items-center justify-center text-lg">
-                      {i}
-                    </button>
-                  ))}
-                </div>
+                <IconPicker
+                  value={icon}
+                  onPick={(v: string) => { setIcon(v); setShowIconPicker(false); }}
+                  onClose={() => setShowIconPicker(false)}
+                />
               )}
             </div>
             <div className="space-y-2">
@@ -293,7 +301,7 @@ export default function PdfTemplateEditor({ template, readOnly, onClose, onSave 
                     {SECTION_TYPES.map(st => (
                       <button key={st.type} onClick={() => addSection(st.type)}
                         className="w-full text-left px-3 py-1.5 text-xs text-gray-600 hover:bg-gray-50 hover:text-indigo-600 flex items-center gap-2">
-                        <span className="w-5 text-center">{st.icon}</span> {st.label}
+                        <span className="w-5 text-center text-[12px] leading-none">{st.icon}</span> {st.label}
                       </button>
                     ))}
                   </div>
@@ -320,7 +328,8 @@ export default function PdfTemplateEditor({ template, readOnly, onClose, onSave 
           )}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 

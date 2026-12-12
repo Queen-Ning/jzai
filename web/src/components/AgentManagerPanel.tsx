@@ -1,10 +1,12 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useI18n } from '@/i18n';
+import { useEffectiveAppearance } from '@/hooks/useEffectiveAppearance';
 import { useMessageDisplay } from '@/hooks/useMessageDisplay';
 import { useAuth } from '@/hooks/useAuth';
 import ScopeBadge from '@/components/authz/ScopeBadge';
+import { AgentIcon } from '@/components/AgentIcon';
 import GrantEditor from '@/components/authz/GrantEditor';
 import dynamic from 'next/dynamic';
 
@@ -12,6 +14,12 @@ const MonacoEditor = dynamic(() => import('@monaco-editor/react'), { ssr: false 
 
 import { getMainUrl } from '@/lib/env';
 const MAIN_URL = getMainUrl();
+
+/**
+ * 图标预设：存 emoji，渲染交给 AgentIcon 统一映射成线稿。
+ * 这样旧数据（本来就存 emoji）无需迁移，新选的也能立刻变成线稿。
+ */
+const ICON_PRESETS = ['🔗', '📊', '⚡', '📖', '📚', '💬', '💰', '🧙', '🔮', '🤖', '🧠', '🧮', '🔧'];
 
 function authHeaders(): Record<string, string> {
   const token = typeof window !== 'undefined' ? localStorage.getItem('jz_token') : null;
@@ -55,6 +63,7 @@ interface AgentDef {
 }
 
 export default function AgentManagerPanel() {
+  const isDark = useEffectiveAppearance() === 'dark';
   const { t } = useI18n();
   const { user } = useAuth();
   const isAdmin = typeof user?.role === 'object' && !!user?.role?.permissions?.includes('sys:admin');
@@ -64,6 +73,23 @@ export default function AgentManagerPanel() {
   const [availableTools, setAvailableTools] = useState<ToolCatalogItem[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
   const [form, setForm] = useState<AgentDef | null>(null);
+  const iconFileRef = useRef<HTMLInputElement>(null);
+
+  /** 上传自定义图标：复用通用文件接口，存成 img:<path>，渲染时走 <img> 分支 */
+  const handleIconUpload = useCallback(async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const fd = new FormData();
+    fd.append('file', file);
+    fd.append('fileName', file.name);
+    try {
+      const r = await fetch(`${MAIN_URL}/api/files/upload`, { method: 'POST', headers: authHeaders(), body: fd });
+      const d = await r.json();
+      if (d?.filePath) setForm(f => (f ? { ...f, icon: `img:${d.filePath}` } : f));
+    } catch {}
+    e.target.value = '';
+  }, []);
+
   const [isNew, setIsNew] = useState(false);
   const [tab, setTab] = useState<'config' | 'tools' | 'soul'>('config');
   const [msg, setMsg] = useState('');
@@ -159,7 +185,7 @@ export default function AgentManagerPanel() {
             <button key={a.id} onClick={() => selectAgent(a.id)}
               className={`w-full text-left px-3 py-3 border-b border-gray-100 hover:bg-gray-50 ${selected === a.id ? 'bg-indigo-50 border-l-2 border-l-indigo-500' : ''}`}>
               <div className="flex items-center gap-2">
-                <span className="text-lg">{a.icon}</span>
+                <span className="w-6 h-6 flex items-center justify-center text-gray-500 shrink-0"><AgentIcon agent={a} size={20} /></span>
                 <div className="min-w-0">
                   <div className="flex items-center gap-1">
                     <span className="text-sm font-medium text-gray-800 truncate">{a.name}</span>
@@ -200,7 +226,7 @@ export default function AgentManagerPanel() {
           <>
             {/* Header */}
             <div className="flex items-center gap-3 px-5 py-3 border-b border-gray-200 shrink-0">
-              <span className="text-lg">{form.icon}</span>
+              <span className="w-6 h-6 flex items-center justify-center text-gray-500 shrink-0"><AgentIcon agent={form} size={20} /></span>
               <h3 className="text-base font-semibold">{form.name || t('agents.newAgent')}</h3>
               {form.builtin && <span className="text-[10px] px-1.5 py-0.5 rounded bg-gray-100 text-gray-400">{t('common.builtin')}</span>}
               <div className="flex-1" />
@@ -245,8 +271,39 @@ export default function AgentManagerPanel() {
                     </div>
                     <div>
                       <label className="block text-xs text-gray-500 mb-1">{t('agents.icon')}</label>
-                      <input value={form.icon} onChange={e => setForm({ ...form, icon: e.target.value })}
-                        disabled={!canEditForm} className="w-full border border-gray-200 rounded px-2 py-1.5 text-sm disabled:bg-gray-50" />
+                      <div className="flex items-center gap-2">
+                        {/* 预览：无论存的是 emoji、img: 路径还是空，都按统一规则渲染 */}
+                        <span className="w-8 h-8 shrink-0 flex items-center justify-center border border-gray-200 rounded text-gray-600">
+                          <AgentIcon agent={form} size={20} />
+                        </span>
+                        <input value={form.icon} onChange={e => setForm({ ...form, icon: e.target.value })}
+                          disabled={!canEditForm} placeholder="emoji 或 img:路径"
+                          className="flex-1 min-w-0 border border-gray-200 rounded px-2 py-1.5 text-sm disabled:bg-gray-50" />
+                        {canEditForm && (
+                          <>
+                            <input ref={iconFileRef} type="file" accept="image/*" className="hidden" onChange={handleIconUpload} />
+                            <button type="button" onClick={() => iconFileRef.current?.click()}
+                              className="shrink-0 text-xs px-2 py-1.5 border border-gray-200 rounded text-gray-500 hover:text-indigo-600 hover:border-indigo-500">
+                              上传
+                            </button>
+                          </>
+                        )}
+                      </div>
+                      {canEditForm && (
+                        <div className="flex flex-wrap items-center gap-1 mt-1.5">
+                          {ICON_PRESETS.map(e => (
+                            <button key={e} type="button" onClick={() => setForm({ ...form, icon: e })}
+                              title="选用该图标"
+                              className={`w-7 h-7 flex items-center justify-center border rounded transition-colors ${
+                                form.icon === e
+                                  ? 'border-indigo-500 text-indigo-600 bg-indigo-50'
+                                  : 'border-gray-200 text-gray-500 hover:border-indigo-400 hover:text-indigo-600'
+                              }`}>
+                              <AgentIcon agent={{ icon: e }} size={16} />
+                            </button>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   </div>
                   <div>
@@ -331,7 +388,7 @@ disabled={!canEditForm} className="w-full border border-gray-200 rounded px-2 py
                   <MonacoEditor
                     height="100%"
                     language="markdown"
-                    theme="vs-light"
+                    theme={isDark ? 'vs-dark' : 'vs-light'}
                     value={form.soul}
                     onChange={val => setForm({ ...form, soul: val || '' })}
                     options={{

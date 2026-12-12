@@ -11,6 +11,8 @@ const MonacoEditor = dynamic(() => import('@monaco-editor/react'), { ssr: false 
 
 import { getMainUrl } from '@/lib/env';
 import { confirmDialog, alertError } from '@/components/AppDialog';
+import { Tabs } from '@/components/ui/Tabs';
+import { Icon } from '@/components/ui/Icon';
 const MAIN_URL = getMainUrl();
 
 function authHeaders(): Record<string, string> {
@@ -195,7 +197,7 @@ export default function ConnectorsPanel({ onOpenSession }: ConnectorsPanelProps)
         <div className="flex-1 overflow-y-auto p-3">
           {isEmpty && !loading && (
             <div className="flex flex-col items-center justify-center py-12 text-gray-400">
-              <div className="text-3xl mb-2">🔗</div>
+              <div className="mb-2 flex justify-center"><Icon name="link-2" size={30} /></div>
               <div className="text-xs mb-1">{t('connectors.empty')}</div>
               {isAdmin && (
                 <button onClick={createNew} className="mt-2 px-3 py-1.5 text-xs bg-indigo-600 text-white rounded-lg hover:bg-indigo-700">
@@ -298,7 +300,7 @@ export default function ConnectorsPanel({ onOpenSession }: ConnectorsPanelProps)
               {isAdmin && (
                 <button onClick={() => chatWithAgent(selected!.type, selectedDetail.name)}
                   className="text-xs px-3 py-1 border border-indigo-200 text-indigo-600 rounded hover:bg-indigo-50 flex items-center gap-1" title="与连接大师对话编辑">
-                  <img src="/icons/对话.svg" alt="" className="w-3.5 h-3.5" /> 对话
+                  <Icon name="messages-square" size={14} /> 对话
                 </button>
               )}
               {isAdmin && (
@@ -311,7 +313,7 @@ export default function ConnectorsPanel({ onOpenSession }: ConnectorsPanelProps)
                     <span className={`absolute top-0.5 w-4 h-4 rounded-full bg-white shadow transition-transform ${selectedDetail.enabled !== false ? 'left-[18px]' : 'left-0.5'}`} />
                   </button>
                   <button onClick={() => selected!.type === 'mcp' ? deleteMcp(selectedDetail.name) : deleteTool(selectedDetail.name)}
-                    className="text-xs text-gray-400 hover:text-red-500" title="删除">🗑️</button>
+                    className="text-xs text-gray-400 hover:text-red-500" title="删除"><Icon name="trash" size={13} /></button>
                 </>
               )}
             </div>
@@ -344,20 +346,18 @@ export default function ConnectorsPanel({ onOpenSession }: ConnectorsPanelProps)
             </div>
 
             {/* Tabs */}
-            <div className="flex border-b border-gray-200 shrink-0">
-              {([['config', '配置'], ['code', '代码'], ['credentials', '凭证'],
+            <Tabs
+              className="shrink-0"
+              items={([['config', '配置'], ['code', '代码'], ['credentials', '凭证'],
                 ...(selected!.type === 'mcp' && selectedDetail.name?.startsWith('db-') ? [['schema', '表结构']] : []),
                 ...(isAdmin ? [['grant', '授权']] : []),
-              ] as [string, string][]).map(([key, label]) => (
-                <button key={key} onClick={() => {
-                  setDetailTab(key as any);
-                  if (key === 'code') setHandlerDraft(handlerCode);
-                }}
-                  className={`px-5 py-2 text-xs font-medium border-b-2 transition-colors ${detailTab === key ? 'border-indigo-500 text-indigo-600' : 'border-transparent text-gray-400 hover:text-gray-600'}`}>
-                  {label}
-                </button>
-              ))}
-            </div>
+              ] as [string, string][]).map(([key, label]) => ({ key, label }))}
+              value={detailTab}
+              onChange={(k) => {
+                setDetailTab(k as any);
+                if (k === 'code') setHandlerDraft(handlerCode);
+              }}
+            />
 
             {/* Tab content */}
             <div className="flex-1 overflow-hidden min-h-0">
@@ -456,7 +456,7 @@ export default function ConnectorsPanel({ onOpenSession }: ConnectorsPanelProps)
         ) : (
           <div className="flex-1 flex items-center justify-center text-gray-400">
             <div className="text-center">
-              <div className="text-4xl mb-2">🔗</div>
+              <div className="mb-2 flex justify-center"><Icon name="link-2" size={38} /></div>
               <div className="text-sm">{t('connectors.empty')}</div>
               <div className="text-xs mt-1">{t('connectors.emptyDesc')}</div>
             </div>
@@ -507,7 +507,7 @@ function ConnectorRecycleBin({ onRestore }: { onRestore: () => void }) {
       <div className="p-3 pt-6">
         <button onClick={() => { setOpen(true); load(); }}
           className="text-xs text-gray-400 hover:text-gray-600 flex items-center gap-1">
-          🗑️ 回收站 ▸
+          <Icon name="trash" size={13} /> 回收站 <Icon name="chevron-right" size={12} />
         </button>
       </div>
     );
@@ -517,7 +517,7 @@ function ConnectorRecycleBin({ onRestore }: { onRestore: () => void }) {
     <div className="p-3 pt-6">
       <button onClick={() => setOpen(false)}
         className="text-xs text-gray-400 hover:text-gray-600 flex items-center gap-1">
-        🗑️ 回收站 ▾
+        <Icon name="trash" size={13} /> 回收站 <Icon name="chevron-down" size={12} />
       </button>
       <div className="mt-2 border border-dashed border-gray-200 rounded-lg p-2 space-y-1">
         {items.length === 0 && <div className="text-xs text-gray-400 text-center py-2">回收站为空</div>}
@@ -585,7 +585,7 @@ function DbSchemaCacheBar({ name }: { name: string }) {
       <div className="flex-1" />
       <button onClick={refresh} disabled={refreshing}
         className="text-[10px] px-2 py-0.5 border border-purple-200 text-purple-600 rounded hover:bg-purple-100 disabled:opacity-50 flex items-center gap-1">
-        {refreshing ? '生成中...' : '🔄 刷新结构'}
+        {refreshing ? '生成中...' : <span className="inline-flex items-center gap-1"><Icon name="refresh-cw" size={12} />刷新结构</span>}
       </button>
     </div>
   );
@@ -681,7 +681,7 @@ function DbSchemaViewer({ name }: { name: string }) {
               ) : (
                 <button onClick={() => setEditing(true)}
                   className="text-[11px] px-2 py-0.5 border border-gray-300 text-gray-500 rounded hover:bg-gray-100">
-                  ✏️ 编辑
+                  <span className="inline-flex items-center gap-1"><Icon name="square-pen" size={11} />编辑</span>
                 </button>
               )}
             </div>

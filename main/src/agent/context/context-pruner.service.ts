@@ -45,18 +45,46 @@ export class ContextPrunerService {
         const rawText = typeof m.content === 'string' ? m.content : (Array.isArray(m.content) ? m.content.filter((c: any) => c.type === 'text').map((c: any) => c.text || '').join('') : '');
         const firstLine = rawText.split('\n')[0]?.substring(0, 120) || '';
         const marker = `${firstLine}\n[已清理] 原始输出 ${content.length} 字符`;
-        if (typeof m.content === 'string') m.content = marker;
-        else m.content = [{ type: 'text', text: marker }];
+        m.content = [{ type: 'text', text: marker }];
         pruned++;
       } else if (content.length > 1500) {
         // Assistant messages: preserve decision summary, trim verbose reasoning
         const trimmed = content.slice(0, 500) + `\n...(已压缩，原 ${content.length} 字符)`;
-        if (typeof m.content === 'string') m.content = trimmed;
-        else m.content = [{ type: 'text', text: trimmed }];
+        m.content = [{ type: 'text', text: trimmed }];
         pruned++;
       }
     }
 
+    // 第二遍：清完「旧」工具结果仍然超预算 → 连「最近」的大结果一起压（保留最后一条）。
+    // 没有这段时，最近 3 轮里两三个 2 万字结果就足以让请求超出模型上下文，表现为「AI 未生成回复（可能是上下文过长）」。
+    if (this.calcContextChars(msgs) > targetChars) {
+      const keepLast = 1;
+      const recent: Array<{ m: any; size: number }> = msgs
+        .map((m: any, i: number) => ({ m, i }))
+        .filter(({ m }: any) => m.role !== 'user' && m.role !== 'system')
+        .slice(0, -keepLast)
+        .map(({ m }: any) => ({ m, size: typeof m.content === 'string' ? m.content.length : JSON.stringify(m.content || '').length }))
+        .sort((a: { size: number }, b: { size: number }) => b.size - a.size);
+
+      for (const { m } of recent) {
+        if (this.calcContextChars(msgs) <= targetChars) break;
+        const content = typeof m.content === 'string' ? m.content : JSON.stringify(m.content || '');
+        if (content.length <= 2000) continue;
+
+        if (m.role !== 'assistant') {
+          const rawText = typeof m.content === 'string' ? m.content
+            : (Array.isArray(m.content) ? m.content.filter((c: any) => c.type === 'text').map((c: any) => c.text || '').join('') : '');
+          const firstLine = rawText.split('\n')[0]?.substring(0, 120) || '';
+          const marker = `${firstLine}\n[已清理·上下文超限] 原始输出 ${content.length} 字符`;
+          m.content = [{ type: 'text', text: marker }];
+        } else {
+          const trimmed = content.slice(0, 500) + `\n...(已压缩，原 ${content.length} 字符)`;
+          m.content = [{ type: 'text', text: trimmed }];
+        }
+        pruned++;
+      }
+      this.logger.warn(`Context pruned (recent overflow): now ${this.calcContextChars(msgs)}ch / target ${Math.round(targetChars)}ch`);
+    }
     if (pruned > 0) {
       this.logger.log(`Context pruned (by size): cleared ${pruned} messages (target ${Math.round(targetChars / 1000)}K chars)`);
     }
@@ -77,8 +105,8 @@ export class ContextPrunerService {
     if (hasPinned) return;
 
     msgs.unshift(
-      { role: 'user', content: `[钉住状态 — 关键决策和进度，不可遗忘]\n\n${pinned}` },
-      { role: 'assistant', content: '已记录。' },
+      { role: 'user', content: [{ type: 'text', text: `[钉住状态 — 关键决策和进度，不可遗忘]\n\n${pinned}` }] },
+      { role: 'assistant', content: [{ type: 'text', text: '已记录。' }] },
     );
     this.logger.debug(`Re-injected pinned state (${pinned.length}ch) after pruning`);
   }

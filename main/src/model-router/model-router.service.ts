@@ -1,4 +1,4 @@
-import { Injectable, Logger, Optional, Inject, forwardRef } from '@nestjs/common';
+import { Injectable, Logger, Optional, Inject, forwardRef, type OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { Model } from '../pi';
 import * as fs from 'fs';
@@ -30,7 +30,7 @@ export interface ProviderConfig {
 }
 
 @Injectable()
-export class ModelRouterService {
+export class ModelRouterService implements OnModuleInit {
   private readonly logger = new Logger(ModelRouterService.name);
 
   // Runtime config (mutable, updated via API)
@@ -44,6 +44,8 @@ export class ModelRouterService {
   private monthlyLimit: number;
   private overLimitAction: string;
   private maxContextCharsOverride: number | null = null; // Manual override from config; null = auto from model
+  /** 从 provider /models 拿到的真实窗口（token），key 是模型 id */
+  private modelWindows = new Map<string, number>();
   private monthlySpend = 0;
 
   // Provider configs (mutable, starts with presets)
@@ -151,9 +153,49 @@ export class ModelRouterService {
     const model = this.resolveModel();
     // contextWindow is in tokens; assume ~3.5 chars/token for CJK-heavy content
     // Use 30% of available window to leave room for system prompt + response generation
-    const derived = Math.round(model.contextWindow * 3.5 * 0.3);
+    const derived = Math.round(model.contextWindow * 1.0 * 0.5);
     // 提升上限到1M字符，充分利用模型上下文窗口能力（约30%的1M tokens）
-    return Math.max(80000, Math.min(1000000, derived));
+    return Math.max(24000, Math.min(400000, derived));
+  }
+
+  /**
+   * 模型的上下文窗口（token）。
+   * 优先用 provider /models 返回的真实值（DeepSeek 等厂商会带 context_window），
+   * 拿不到才回退到下面的兜底表 —— 表会随模型升级过期，别当权威。
+   */
+  private contextWindowFor(modelId: string): number {
+    const raw = String(modelId || '');
+    const id = raw.toLowerCase();
+
+    // 1) 精确命中
+    const exact = this.modelWindows.get(raw) ?? this.modelWindows.get(id);
+    if (exact) return exact;
+    // 2) 别名：配置里写 deepseek-chat，接口列的是 deepseek-flash，互相包含即可
+    for (const [k, v] of this.modelWindows) {
+      const kk = k.toLowerCase();
+      if (id.includes(kk) || kk.includes(id)) return v;
+    }
+    // 3) 兜底表（2026-12 官方口径）
+    if (id.includes('deepseek')) return 1048576;
+    if (id.includes('claude')) return 200000;
+    if (id.includes('gpt-4.1') || id.includes('gpt-4o')) return 128000;
+    if (id.includes('qwen') || id.includes('moonshot') || id.includes('kimi') || id.includes('glm')) return 131072;
+    return 128000;
+  }
+  /**
+   * 启动后异步拉一次模型列表，把 provider 返回的真实 context_window 灌进缓存。
+   * 失败不影响启动 —— contextWindowFor 有兜底表。
+   */
+  async onModuleInit() {
+    try {
+      const list = await this.discoverCloud(this.cloudProvider);
+      const known = list.filter(m => m.contextWindow).length;
+      if (known > 0) {
+        this.logger.log(`Model windows cached from ${this.cloudProvider}: ${known}/${list.length} 个模型带窗口信息`);
+      }
+    } catch (err: any) {
+      this.logger.warn(`Model window probe skipped: ${err?.message || err}`);
+    }
   }
 
   onConfigChange(fn: () => void) {
@@ -178,6 +220,8 @@ export class ModelRouterService {
       overLimitAction: this.overLimitAction,
       maxContextChars: this.getMaxContextChars(),
       maxContextCharsAuto: !this.maxContextCharsOverride,
+      /** 当前模型真实上下文窗口（token），前端据此提示档位是否超出 */
+      modelContextWindow: this.resolveModel().contextWindow,
       // Include providers for frontend management
       providers: Array.from(this.providers.values()).map(p => ({
         id: p.id,
@@ -384,13 +428,19 @@ export class ModelRouterService {
     const data = await res.json();
 
     const models = data.data || data.models || [];
-    return models.map((m: any) => ({
-      id: m.id,
-      name: m.id,
-      provider,
-      type: 'cloud' as const,
-      ownedBy: m.owned_by,
-    }));
+    return models.map((m: any) => {
+      // 厂商字段名不统一：context_window / context_length / max_context_tokens
+      const cw = Number(m.context_window || m.context_length || m.max_context_tokens || 0);
+      if (cw > 0) this.modelWindows.set(String(m.id), cw);
+      return {
+        id: m.id,
+        name: m.id,
+        provider,
+        type: 'cloud' as const,
+        ownedBy: m.owned_by,
+        contextWindow: cw > 0 ? cw : undefined,
+      };
+    });
   }
 
   /**
@@ -450,7 +500,7 @@ export class ModelRouterService {
       reasoning: false,
       input: ['text', 'image'] as any,
       cost: { input: 0.001, output: 0.002, cacheRead: 0, cacheWrite: 0 },
-      contextWindow: 1000000,
+      contextWindow: this.contextWindowFor(modelId),
       maxTokens: 8192,
     };
   }
@@ -485,7 +535,7 @@ export class ModelRouterService {
       reasoning: false,
       input: ['text'] as any,
       cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, // Costs tracked by website
-      contextWindow: 1000000,
+      contextWindow: this.contextWindowFor(this.cloudModel),
       maxTokens: 8192,
     };
   }
@@ -504,7 +554,7 @@ export class ModelRouterService {
       reasoning: false,
       input: ['text'] as any,
       cost: { input: 0.001, output: 0.002, cacheRead: 0, cacheWrite: 0 },
-      contextWindow: 1000000,
+      contextWindow: this.contextWindowFor(this.cloudModel),
       maxTokens: 8192,
     };
   }
@@ -546,6 +596,8 @@ export class ModelRouterService {
 }
 
 export interface DiscoveredModel {
+  /** provider 返回的真实上下文窗口（token），未知则缺省 */
+  contextWindow?: number;
   id: string;
   name: string;
   provider: string;

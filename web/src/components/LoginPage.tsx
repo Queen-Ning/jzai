@@ -55,7 +55,7 @@ export default function LoginPage({ onLogin }: LoginPageProps) {
         </div>
       )}
       {/* Left: Brand Poster */}
-      <div className="hidden lg:flex lg:w-[56%] relative overflow-hidden">
+      <div className="jz-brand-surface hidden lg:flex lg:w-[56%] relative overflow-hidden">
         {/* Gradient background */}
         <div className="absolute inset-0 bg-gradient-to-br from-[#1a2a6c] via-[#2d4a7a] to-[#0f3460]" />
 
@@ -136,7 +136,7 @@ export default function LoginPage({ onLogin }: LoginPageProps) {
         <div className="relative z-10 flex flex-col justify-between p-12 w-full">
           {/* Top: Logo + Brand */}
           <div className="flex items-center gap-3">
-            <img src="/logo.png" alt={t('login.brand')} className="w-10 h-auto drop-shadow-lg" />
+            <img src="/logo.png" alt={t('login.brand')} className="jz-brand-logo w-10 h-auto drop-shadow-lg" />
             <div>
               <span className="text-white/90 text-lg font-semibold tracking-wide">{t('login.brand')}</span>
               <span className="text-white/40 text-xs ml-2">{t('login.brandEn')}</span>
@@ -221,7 +221,7 @@ export default function LoginPage({ onLogin }: LoginPageProps) {
         <div className="relative z-10 w-full max-w-sm">
           {/* Mobile logo (hidden on desktop) */}
           <div className="lg:hidden text-center mb-8">
-            <img src="/logo.png" alt={t('login.brand')} className="w-14 h-auto mx-auto mb-3" />
+            <img src="/logo.png" alt={t('login.brand')} className="jz-brand-logo w-14 h-auto mx-auto mb-3" />
             <h1 className="text-2xl font-bold bg-gradient-to-r from-[#1a2a6c] to-[#3b82f6] bg-clip-text text-transparent">
               {t('login.slogan')}
             </h1>
@@ -299,7 +299,7 @@ export default function LoginPage({ onLogin }: LoginPageProps) {
             <button
               type="submit"
               disabled={loading || !account || !password}
-              className="w-full py-2.5 bg-gradient-to-r from-[#1a2a6c] to-[#3b82f6] text-white text-sm font-medium rounded-lg hover:shadow-lg hover:shadow-blue-500/25 disabled:opacity-40 disabled:hover:shadow-none transition-all duration-300"
+              className="jz-brand-surface w-full py-2.5 bg-gradient-to-r from-[#1a2a6c] to-[#3b82f6] text-white text-sm font-medium rounded-lg hover:shadow-lg hover:shadow-blue-500/25 disabled:opacity-40 disabled:hover:shadow-none transition-all duration-300"
             >
               {loading ? (
                 <span className="flex items-center justify-center gap-2">

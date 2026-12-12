@@ -18,7 +18,17 @@ import TimerPanel from '@/components/TimerPanel';
 import McpExposePanel from '@/components/McpExposePanel';
 
 import { getMainUrl } from '@/lib/env';
+import { Tabs, TabCount } from '@/components/ui/Tabs';
+import { Icon } from '@/components/ui/Icon';
 const MAIN_URL = getMainUrl();
+
+/** token 数转 K/M 显示，用于上下文窗口档位与模型窗口提示 */
+function fmtTokens(n: number): string {
+  if (!n) return '未知';
+  if (n >= 1048576) return `${(n / 1048576).toFixed(1).replace(/\.0$/, '')}M`;
+  if (n >= 1024) return `${Math.round(n / 1024)}K`;
+  return String(n);
+}
 
 const CLOUD_PROVIDERS = [
   { id: 'deepseek', name: 'DeepSeek' },
@@ -279,6 +289,10 @@ export default function SettingsPanel() {
   const [budgetLimit, setBudgetLimit] = useState(500);
   const [budgetSpent, setBudgetSpent] = useState(0);
   const [overLimitAction, setOverLimitAction] = useState('local_only');
+  // 上下文长度（字符）。留空 = 按模型窗口自动计算，实测值由后端回传
+  const [maxCharsInput, setMaxCharsInput] = useState('');
+  const [effectiveChars, setEffectiveChars] = useState(0);
+  const [modelWindow, setModelWindow] = useState(0); // 当前模型真实窗口（token）
 
   // Load config + edition info from backend on mount
   useEffect(() => {
@@ -294,6 +308,13 @@ export default function SettingsPanel() {
         if (cfg.budgetLimit) setBudgetLimit(cfg.budgetLimit);
         if (cfg.budgetSpent !== undefined) setBudgetSpent(cfg.budgetSpent);
         if (cfg.overLimitAction) setOverLimitAction(cfg.overLimitAction);
+        if (cfg.modelContextWindow) setModelWindow(cfg.modelContextWindow);
+        if (cfg.maxContextChars) {
+          setEffectiveChars(cfg.maxContextChars);
+          const auto = cfg.maxContextCharsAuto !== false;
+          // 手动设过就回填数字，自动状态留空，让输入框显示占位提示
+          setMaxCharsInput(auto ? '' : String(cfg.maxContextChars));
+        }
         // Show masked key as placeholder, don't overwrite with mask
         if (cfg.hasCloudKey) {
           setCloudApiKey(''); // Keep empty - user sees placeholder
@@ -352,6 +373,23 @@ export default function SettingsPanel() {
     setCloudStatus('idle');
   };
 
+  /** 上下文窗口档位：选中即生效，不必等「保存配置」 */
+  const applyContextChars = async (v: string) => {
+    setMaxCharsInput(v);
+    try {
+      const res = await fetch(`${MAIN_URL}/api/models/config`, {
+        method: 'POST',
+        headers: authHeaders(),
+        body: JSON.stringify({ maxContextChars: v ? Number(v) : null }),
+      });
+      const data = await res.json();
+      const cfg = data?.config;
+      if (cfg) {
+        if (cfg.maxContextChars) setEffectiveChars(cfg.maxContextChars);
+      }
+    } catch {}
+  };
+
   // Save config to backend
   const saveConfig = async () => {
     setSaving(true);
@@ -366,6 +404,8 @@ export default function SettingsPanel() {
         cloudSource,
         budgetLimit,
         overLimitAction,
+        // 空串表示交给后端按模型窗口自动算
+        maxContextChars: maxCharsInput.trim() ? Number(maxCharsInput) : null,
       };
       // Only send API key if user entered a new one (not empty placeholder)
       if (cloudApiKey) {
@@ -390,6 +430,8 @@ export default function SettingsPanel() {
   };
 
   const budgetPercent = budgetLimit > 0 ? Math.round((budgetSpent / budgetLimit) * 100) : 0;
+  // 下拉当前选中的 token 档位（空 = 自动），用于和模型窗口比对
+  const selectedTokens = maxCharsInput ? Number(maxCharsInput) : 0;
 
   const statusDot = (s: string) => {
     if (s === 'online') return <span className="text-green-500 text-xs">{t('settings.connected')}</span>;
@@ -485,12 +527,12 @@ export default function SettingsPanel() {
                 <div className="flex gap-2">
                   <button onClick={() => setCloudSource('official')}
                     className={`flex-1 px-3 py-2 text-xs font-medium rounded-lg border transition-colors ${cloudSource === 'official' ? 'border-indigo-500 bg-indigo-50 text-indigo-700' : 'border-gray-200 text-gray-600 hover:bg-gray-50'}`}>
-                    ☁️ {t('settings.cloudSourceOfficial')}
+                    <span className="inline-flex items-center gap-1.5"><Icon name="cloud" size={13} />{t('settings.cloudSourceOfficial')}</span>
                     <span className="block text-[10px] text-gray-400 mt-0.5 font-normal">{t('settings.cloudSourceOfficialDesc')}</span>
                   </button>
                   <button onClick={() => setCloudSource('self')}
                     className={`flex-1 px-3 py-2 text-xs font-medium rounded-lg border transition-colors ${cloudSource === 'self' ? 'border-indigo-500 bg-indigo-50 text-indigo-700' : 'border-gray-200 text-gray-600 hover:bg-gray-50'}`}>
-                    🔑 {t('settings.cloudSourceSelf')}
+                    <span className="inline-flex items-center gap-1.5"><Icon name="key" size={13} />{t('settings.cloudSourceSelf')}</span>
                     <span className="block text-[10px] text-gray-400 mt-0.5 font-normal">{t('settings.cloudSourceSelfDesc')}</span>
                   </button>
                 </div>
@@ -551,6 +593,41 @@ export default function SettingsPanel() {
                       placeholder="deepseek-v4-flash-vision-exp"
                     />
                   </div>
+                  <div>
+                    <label className="block text-xs text-gray-500 mb-1">
+                      上下文窗口
+                      <span className="ml-1 text-gray-400 font-normal">（选中即生效，超过会自动压缩早期对话）</span>
+                    </label>
+                    <select
+                      value={maxCharsInput}
+                      onChange={e => applyContextChars(e.target.value)}
+                      className="w-full px-3 py-1.5 border border-gray-200 rounded-lg text-sm outline-none focus:border-indigo-500"
+                    >
+                      <option value="">
+                        {effectiveChars > 0
+                          ? `自动（按模型窗口 ${fmtTokens(modelWindow)} · 当前 ${effectiveChars.toLocaleString()} 字符）`
+                          : '自动（按模型窗口计算）'}
+                      </option>
+                      <option value="32768">32K</option>
+                      <option value="65536">64K</option>
+                      <option value="131072">128K</option>
+                      <option value="262144">256K</option>
+                      <option value="524288">512K</option>
+                      <option value="1048576">1M</option>
+                    </select>
+                    {selectedTokens > 0 && modelWindow > 0 && selectedTokens > modelWindow ? (
+                      <p className="text-[10px] text-amber-600 mt-1 leading-relaxed">
+                        ⚠ 所选 {fmtTokens(selectedTokens)} 超过当前模型窗口（{fmtTokens(modelWindow)}），
+                        压缩不会触发，长对话会直接报错。建议选「自动」。
+                      </p>
+                    ) : (
+                      <p className="text-[10px] text-gray-400 mt-1 leading-relaxed">
+                        自动 = 模型窗口的一半，最多 40 万字符（给系统提示和生成留余量）。
+                        当前模型窗口 {fmtTokens(modelWindow)}，阈值 {effectiveChars.toLocaleString()} 字符。
+                      </p>
+                    )}
+                  </div>
+
                   <div className="flex items-center gap-2">
                     {statusDot(cloudStatus)}
                     {cloudModel && <span className="text-xs text-gray-400">{t('settings.current', { model: cloudModel })}</span>}
@@ -604,19 +681,20 @@ export default function SettingsPanel() {
           {(() => {
             const builtinCount = builtinTools.reduce((n: number, cat: any) => n + cat.tools.filter((t: any) => t.builtin !== false).length, 0);
             return (
-            <div className="flex border-b border-gray-200">
-              {([
+            <Tabs
+              items={([
                 ['builtin', '内置工具', builtinCount],
                 ['custom', '自定义工具', customTools.length],
                 ['mcp', 'MCP 服务', mcpServers.length],
                 ['email', '邮件', 0],
-              ] as const).map(([key, label, count]) => (
-                <button key={key} onClick={() => setToolsSubTab(key)}
-                  className={`px-4 py-2 text-xs font-medium border-b-2 transition-colors ${toolsSubTab === key ? 'border-indigo-500 text-indigo-600' : 'border-transparent text-gray-400 hover:text-gray-600'}`}>
-                  {label} {count > 0 && <span className="ml-1 text-[10px] bg-gray-100 text-gray-500 px-1.5 rounded-full">{count}</span>}
-                </button>
-              ))}
-            </div>
+              ] as const).map(([key, label, count]) => ({
+                key,
+                label,
+                badge: count > 0 ? <TabCount>{count}</TabCount> : null,
+              }))}
+              value={toolsSubTab}
+              onChange={(k) => setToolsSubTab(k as typeof toolsSubTab)}
+            />
             );
           })()}
 
@@ -680,9 +758,9 @@ export default function SettingsPanel() {
                             setTimeout(() => window.dispatchEvent(new CustomEvent('jianzhi:send-message', {
                               detail: { content: `请帮我编辑 Tool "${c.name}"。\n描述: ${c.description || '无'}` },
                             })), 600);
-                          }} className="text-xs text-gray-400 hover:text-indigo-600 shrink-0" title="编辑">✏️</button>
+                          }} className="text-xs text-gray-400 hover:text-indigo-600 shrink-0" title="编辑"><Icon name="square-pen" size={14} /></button>
                           <button onClick={() => setGrantTarget({ type: 'tool', id: c.name })}
-                            className="text-xs text-gray-400 hover:text-indigo-600 shrink-0" title="授权">👥</button>
+                            className="text-xs text-gray-400 hover:text-indigo-600 shrink-0" title="授权"><Icon name="users" size={14} /></button>
                           <button onClick={() => toggleTool(c.name, !c.enabled)}
                             className={`relative w-9 h-5 rounded-full transition-colors shrink-0 ${c.enabled !== false ? 'bg-indigo-600' : 'bg-gray-300'}`}>
                             <span className={`absolute top-0.5 w-4 h-4 rounded-full bg-white shadow transition-transform ${c.enabled !== false ? 'left-[18px]' : 'left-0.5'}`} />
@@ -692,7 +770,7 @@ export default function SettingsPanel() {
                       {/* P3：已审批 mcpExposed 的 APP 工具——来源徽标 + 授权（写操作仍仅本地，APP 工具行无编辑/开关） */}
                       {c.sourceApp && c.exposedViaMcp && (
                         <button onClick={() => setGrantTarget({ type: 'tool', id: c.name })}
-                          className="text-xs text-gray-400 hover:text-indigo-600 shrink-0" title="授权">👥</button>
+                          className="text-xs text-gray-400 hover:text-indigo-600 shrink-0" title="授权"><Icon name="users" size={14} /></button>
                       )}
                     </div>
                   ))}
@@ -780,14 +858,14 @@ export default function SettingsPanel() {
                         setTimeout(() => window.dispatchEvent(new CustomEvent('jianzhi:send-message', {
                           detail: { content: `请帮我编辑 MCP Server "${c.name}"。\n描述: ${c.description || '无'}\n工具: ${c.tools?.join(', ') || '无'}` },
                         })), 600);
-                      }} className="text-xs text-gray-400 hover:text-indigo-600 shrink-0" title="编辑">✏️</button>
+                      }} className="text-xs text-gray-400 hover:text-indigo-600 shrink-0" title="编辑"><Icon name="square-pen" size={14} /></button>
                       <button onClick={async e => {
                         e.stopPropagation();
                         if (!(await confirmDialog(`确认删除 MCP "${c.name}"？文件将移入回收站。`, { danger: true }))) return;
                         await fetch(`${MAIN_URL}/api/mcp/${c.name}`, { method: 'DELETE', headers: authHeaders() });
                         if (selectedConnector?.name === c.name) setSelectedConnector(null);
                         loadConnectors();
-                      }} className="text-xs text-gray-400 hover:text-red-500 shrink-0" title="删除">🗑️</button>
+                      }} className="text-xs text-gray-400 hover:text-red-500 shrink-0" title="删除"><Icon name="trash" size={14} /></button>
                       <button onClick={e => { e.stopPropagation(); toggleMcp(c.name, !c.enabled); }}
                         className={`relative w-9 h-5 rounded-full transition-colors shrink-0 ${c.enabled !== false ? 'bg-indigo-600' : 'bg-gray-300'}`}>
                         <span className={`absolute top-0.5 w-4 h-4 rounded-full bg-white shadow transition-transform ${c.enabled !== false ? 'left-[18px]' : 'left-0.5'}`} />
@@ -816,7 +894,7 @@ export default function SettingsPanel() {
                               授权
                             </button>
                           )}
-                          <button onClick={() => setSelectedConnector(null)} className="text-xs text-gray-400 hover:text-gray-600">✕</button>
+                          <button onClick={() => setSelectedConnector(null)} className="text-xs text-gray-400 hover:text-gray-600"><Icon name="x" size={14} /></button>
                         </div>
                       </div>
 
@@ -866,7 +944,7 @@ export default function SettingsPanel() {
                     </div>
                   ) : (
                     <div className="flex items-center justify-center min-h-[10rem] border border-dashed border-gray-200 rounded-lg text-xs text-gray-400">
-                      ← 选择左侧服务查看详情
+                      <Icon name="arrow-left" size={13} className="inline-block align-middle mr-1" />选择左侧服务查看详情
                     </div>
                   )}
                 </div>
@@ -943,24 +1021,17 @@ export default function SettingsPanel() {
       {activeTab === 'general' && (
         <div>
           {/* Sub-tabs: 消息显示 / 版本授权 / 系统配置 */}
-          <div className="flex border-b border-gray-200 mb-4">
-            <button onClick={() => setGeneralSubTab('msgDisplay')}
-              className={`px-4 py-2 text-xs font-medium border-b-2 transition-colors ${generalSubTab === 'msgDisplay' ? 'border-indigo-500 text-indigo-600' : 'border-transparent text-gray-400 hover:text-gray-600'}`}>
-              消息显示
-            </button>
-            <button onClick={() => setGeneralSubTab('license')}
-              className={`px-4 py-2 text-xs font-medium border-b-2 transition-colors ${generalSubTab === 'license' ? 'border-indigo-500 text-indigo-600' : 'border-transparent text-gray-400 hover:text-gray-600'}`}>
-              版本授权
-            </button>
-            <button onClick={() => setGeneralSubTab('system')}
-              className={`px-4 py-2 text-xs font-medium border-b-2 transition-colors ${generalSubTab === 'system' ? 'border-indigo-500 text-indigo-600' : 'border-transparent text-gray-400 hover:text-gray-600'}`}>
-              系统配置
-            </button>
-            <button onClick={() => setGeneralSubTab('shortcuts')}
-              className={`px-4 py-2 text-xs font-medium border-b-2 transition-colors ${generalSubTab === 'shortcuts' ? 'border-indigo-500 text-indigo-600' : 'border-transparent text-gray-400 hover:text-gray-600'}`}>
-              {t('settings.shortcuts')}
-            </button>
-          </div>
+          <Tabs
+            className="mb-4"
+            items={[
+              { key: 'msgDisplay', label: '消息显示' },
+              { key: 'license', label: '版本授权' },
+              { key: 'system', label: '系统配置' },
+              { key: 'shortcuts', label: t('settings.shortcuts') },
+            ]}
+            value={generalSubTab}
+            onChange={(k) => setGeneralSubTab(k as typeof generalSubTab)}
+          />
 
       {generalSubTab === 'shortcuts' && (() => {
         const items = editItems || shortcuts;
@@ -1337,6 +1408,7 @@ export default function SettingsPanel() {
         </div>
       )}
 
+
       {activeTab === 'credentials' && (
         <div className="space-y-4">
           <div className="text-xs text-gray-500">配置第三方系统的登录凭证，MCP 连接时自动使用对应凭证登录（按用户隔离）。</div>
@@ -1445,7 +1517,7 @@ function SettingsCredentialAdd({ onSave }: { onSave: (system: string, creds: Rec
           <input className="flex-1 px-2 py-1.5 text-xs border border-gray-200 rounded"
             type={f.key.toLowerCase().includes('password') || f.key.toLowerCase().includes('secret') || f.key.toLowerCase().includes('key') || f.key.toLowerCase().includes('token') ? 'password' : 'text'}
             placeholder="值" value={f.value} onChange={e => updateRow(i, { value: e.target.value })} />
-          {fields.length > 1 && <button onClick={() => removeRow(i)} className="text-xs text-gray-300 hover:text-red-400">✕</button>}
+          {fields.length > 1 && <button onClick={() => removeRow(i)} className="text-xs text-gray-300 hover:text-red-400"><Icon name="x" size={13} /></button>}
         </div>
       ))}
       <div className="flex gap-2">
@@ -1507,7 +1579,8 @@ function McpRecycleBin({ onRestore }: { onRestore: () => void }) {
     <div className="mt-4">
       <button onClick={() => { setOpen(!open); if (!open) load(); }}
         className="text-xs text-gray-400 hover:text-gray-600 flex items-center gap-1">
-        🗑️ 回收站 {open ? '▾' : '▸'}
+        <Icon name="trash" size={13} /> 回收站
+        <Icon name={open ? 'chevron-down' : 'chevron-right'} size={12} />
       </button>
       {open && (
         <div className="mt-2 border border-dashed border-gray-200 rounded-lg p-3">
@@ -1843,12 +1916,13 @@ function VersionUpdateCard({ currentVersion, updateInfo, baseUrl, authHeaders: h
     return step < cur ? 'done' : step === cur ? 'active' : 'pending';
   };
 
-  const stepIcon = (s: string) => s === 'done' ? '✅' : s === 'active' ? '⏳' : s === 'error' ? '❌' : '○';
+  /** 返回图标名，渲染处交给 <Icon>，避免字符图标在不同系统下字形不一致 */
+  const stepIcon = (s: string) => s === 'done' ? 'circle-check' : s === 'active' ? 'loader' : s === 'error' ? 'circle-x' : 'circle';
 
   return (
     <div className="border border-gray-200 rounded-lg p-4">
       <div className="flex items-center justify-between mb-3">
-        <h3 className="text-sm font-semibold">📦 软件版本</h3>
+        <h3 className="text-sm font-semibold inline-flex items-center gap-1.5"><Icon name="package" size={15} />软件版本</h3>
         <div className="flex items-center gap-2">
           {checkMsg && (
             <span className={`text-xs ${checkMsg.includes('✅') ? 'text-green-600' : checkMsg.includes('❌') ? 'text-red-500' : 'text-indigo-600'}`}>
@@ -1890,7 +1964,7 @@ function VersionUpdateCard({ currentVersion, updateInfo, baseUrl, authHeaders: h
       {/* Update progress */}
       {updating && (
         <div className="mt-3 bg-gray-50 rounded-lg px-4 py-4 border border-gray-200">
-          <div className="text-sm font-medium text-gray-700 mb-3">🔄 正在更新到 {updateInfo?.version}</div>
+          <div className="text-sm font-medium text-gray-700 mb-3 inline-flex items-center gap-1.5"><Icon name="refresh-cw" size={14} />正在更新到 {updateInfo?.version}</div>
 
           {/* Download progress bar */}
           {progress?.phase === 'downloading' && (
@@ -1906,7 +1980,8 @@ function VersionUpdateCard({ currentVersion, updateInfo, baseUrl, authHeaders: h
               <div className="flex gap-3 mt-1.5">
                 {Object.entries(progress.components || {}).map(([name, c]: [string, any]) => (
                   <span key={name} className={`text-[10px] ${c.done ? 'text-green-500' : name === progress.currentComponent ? 'text-indigo-500 font-medium' : 'text-gray-400'}`}>
-                    {c.done ? '✅' : name === progress.currentComponent ? '⏳' : '○'} {name} {c.done ? formatBytes(c.totalBytes) : `${formatBytes(c.downloadedBytes)}/${formatBytes(c.totalBytes)}`}
+                    <Icon name={c.done ? 'circle-check' : name === progress.currentComponent ? 'loader' : 'circle'} size={11} className="inline-block align-middle mr-0.5" />
+                    {' '}{name} {c.done ? formatBytes(c.totalBytes) : `${formatBytes(c.downloadedBytes)}/${formatBytes(c.totalBytes)}`}
                   </span>
                 ))}
               </div>
@@ -1919,7 +1994,7 @@ function VersionUpdateCard({ currentVersion, updateInfo, baseUrl, authHeaders: h
               const s = stepStatus(key);
               return (
                 <div key={key} className="flex items-center gap-2 text-xs">
-                  <span className="w-4 text-center">{stepIcon(s)}</span>
+                  <span className="w-4 inline-flex justify-center"><Icon name={stepIcon(s)} size={13} /></span>
                   <span className={s === 'active' ? 'text-indigo-600 font-medium' : s === 'done' ? 'text-gray-400' : s === 'error' ? 'text-red-500' : 'text-gray-400'}>
                     {label}
                   </span>
@@ -1931,7 +2006,7 @@ function VersionUpdateCard({ currentVersion, updateInfo, baseUrl, authHeaders: h
 
           {progress?.phase === 'restarting' && (
             <div className="text-xs text-green-600 bg-green-50 rounded px-3 py-2 border border-green-100">
-              ✅ 更新完成，页面将自动刷新...
+              <Icon name="circle-check" size={14} className="inline-block align-middle mr-1 text-green-600" />更新完成，页面将自动刷新...
             </div>
           )}
           {updateError && (

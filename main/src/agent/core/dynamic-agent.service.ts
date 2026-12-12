@@ -89,7 +89,7 @@ export function sanitizeToolPairs(messages: any[]): number {
       for (let k = i + 1; k < out.length && out[k].role === 'tool'; k++) answered.add(out[k].tool_call_id);
       if (m.tool_calls.some((tc: any) => !answered.has(tc.id))) {
         delete m.tool_calls;
-        if (!m.content) m.content = '(已省略未完成的工具调用)';
+        if (!m.content) m.content = [{ type: 'text', text: '(已省略未完成的工具调用)' }];
         changed++;
       }
     }

@@ -10,7 +10,7 @@ export interface Dashboard {
   name: string;
   description: string;
   layout: any[];
-  theme: 'light' | 'dark';
+  theme: 'light' | 'dark' | 'system';
   isDefault: boolean;
   shared?: boolean;      // true = 来自他人分享（只读）
   ownerName?: string;    // shared 时的创建者姓名
@@ -86,9 +86,11 @@ export class DashboardService implements OnModuleInit, OnModuleDestroy {
     return refreshed;
   }
 
-  /** 主题值归一化：LLM/用户可能传 'Dark'、'深色'、'黑色' 等，统一折叠为 light|dark */
-  private normalizeTheme(t: any): 'light' | 'dark' {
+  /** 主题值归一化：LLM/用户可能传 'Dark'、'深色'、'自动' 等，统一折叠为 light|dark|system */
+  private normalizeTheme(t: any): 'light' | 'dark' | 'system' {
     const s = String(t ?? '').trim().toLowerCase();
+    // 「自动 / 跟随系统」要保留下来，否则会被折成 light，前端就永远只有两种状态
+    if (s === 'system' || s.includes('自动') || s.includes('跟随')) return 'system';
     return (s === 'dark' || s.includes('黑') || s.includes('深')) ? 'dark' : 'light';
   }
 
@@ -177,7 +179,7 @@ export class DashboardService implements OnModuleInit, OnModuleDestroy {
     return rows;
   }
 
-  async createDashboard(userId: string, name: string, description = '', theme: 'light' | 'dark' = 'light'): Promise<Dashboard> {
+  async createDashboard(userId: string, name: string, description = '', theme: 'light' | 'dark' | 'system' = 'light'): Promise<Dashboard> {
     const id = randomUUID();
     // If user has no dashboards, make this the default
     const { rows: existing } = await this.db.query(

@@ -48,7 +48,7 @@ export default function DashboardGrid({ layout, widgets, editing, theme = 'light
 
   if (widgets.length === 0) {
     return (
-      <div className="flex-1 flex items-center justify-center text-[var(--jz-faint)]">
+      <div className="h-full min-h-[240px] flex items-center justify-center text-[var(--jz-faint)]">
         <div className="text-center">
           <div className="text-4xl mb-3">📊</div>
           <div className="text-sm">还没有数据仪表</div>

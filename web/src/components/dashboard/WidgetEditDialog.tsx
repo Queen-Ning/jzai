@@ -3,6 +3,7 @@
 import { useState, useRef, useCallback, useEffect } from 'react';
 import type { DashboardWidget } from '@/hooks/useDashboard';
 import { getMainUrl } from '@/lib/env';
+import { Icon } from '@/components/ui/Icon';
 
 const CHART_TYPES = [
   { value: 'line', label: '折线图' },
@@ -267,8 +268,8 @@ export default function WidgetEditDialog({ widget, theme = 'light', onSave, onCl
                 <div className="flex flex-wrap gap-1 items-center">
                   {PRESET_ICONS.map(icon => (
                     <button key={icon} onClick={() => setMcIcon(icon)}
-                      className={`w-8 h-8 rounded border text-lg flex items-center justify-center ${mcIcon === icon ? 'border-[var(--jz-accent)] bg-[var(--jz-accent-soft)]' : 'border-[var(--jz-border)] hover:border-[var(--jz-faint)]'}`}>
-                      {icon}
+                      className={`w-8 h-8 rounded border flex items-center justify-center ${mcIcon === icon ? 'border-[var(--jz-accent)] bg-[var(--jz-accent-soft)]' : 'border-[var(--jz-border)] hover:border-[var(--jz-faint)]'}`}>
+                      <Icon glyph={icon} size={16} />
                     </button>
                   ))}
                   {mcIcon && <button onClick={() => setMcIcon('')} className="text-[10px] text-[var(--jz-muted)] hover:text-red-500 ml-1">清除</button>}

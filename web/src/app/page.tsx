@@ -27,7 +27,13 @@ import MobileShell from '@/components/mobile/MobileShell';
 import MobileAccessQr from '@/components/MobileAccessQr';
 import InboxBell from '@/components/inbox/InboxBell';
 import SessionList from '@/components/SessionList';
+import { AgentIcon } from '@/components/AgentIcon';
+import { Icon } from '@/components/ui/Icon';
+import AppearanceDrawer from '@/components/AppearanceDrawer';
 import SidebarCustomizeModal from '@/components/SidebarCustomizeModal';
+import { kubaiIconFor, KubaiPanelIcon } from '@/components/kubaiIcons';
+import X from 'kubai-icons-react/line/icons/x';
+import MoreHorizontal from 'kubai-icons-react/line/icons/more-horizontal';
 import ShortcutCustomizeModal from '@/components/ShortcutCustomizeModal';
 import { useChat } from '@/hooks/useChat';
 import { useAuth } from '@/hooks/useAuth';
@@ -62,6 +68,11 @@ export default function Home() {
   const [expanded, setExpanded] = useState(false);
   const [showFloating, setShowFloating] = useState(false);
   const [showEmailPanel, setShowEmailPanel] = useState(false);
+  // 用户菜单：hover 展开 + 延迟收起（纯 CSS group-hover 在头像与菜单之间的空隙会立刻消失）
+  const [userMenuOpen, setUserMenuOpen] = useState(false);
+  const [showAppearance, setShowAppearance] = useState(false);
+  const userMenuRef = useRef<HTMLDivElement>(null);
+  const userMenuTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [activeAgent, setActiveAgent] = useState('main');
   const [showSessionList, setShowSessionList] = useState(false);
   // 存储智能体传递给面板的数据
@@ -347,13 +358,26 @@ export default function Home() {
     setShowFloating(false);
   }, []);
 
+  // 侧栏「对话」= 回到主智能体首页，但保留已打开的面板页签
+  // （此前会 closeAllPanels 导致页签全被清掉）
+  //
+  // 另一个隐患：activatePanel 会把面板绑定的智能体写进全局 activeAgent，
+  // 退出面板后若不还原，点「对话」会停在「技能大师」这类面板智能体上。
+  // 这里统一还原到 main 并起一个新会话，回到 slogan 首页。
   const handleNavigate = useCallback((id: string) => {
     if (id === 'chat') {
-      closeAllPanels();
+      setActivePanelId(null);
+      setExpanded(false);
+      setShowFloating(false);
+      if (activeAgent !== 'main') {
+        setActiveAgent('main');
+        newSession();
+        setChatStarted(false);
+      }
     } else {
       activatePanel(id);
     }
-  }, [activatePanel, closeAllPanels]);
+  }, [activatePanel, activeAgent, newSession]);
 
   const collectPageContext = useCallback(() => {
     const activePanel = sidebarPanels.find(p => p.id === activePanelId);
@@ -676,6 +700,25 @@ export default function Home() {
     logout();
   }, [logout]);
 
+  // 用户菜单：移出后延迟收起，鼠标穿过头像与菜单之间的空隙时不会立刻消失
+  const enterUserMenu = useCallback(() => {
+    if (userMenuTimer.current) { clearTimeout(userMenuTimer.current); userMenuTimer.current = null; }
+    setUserMenuOpen(true);
+  }, []);
+  const leaveUserMenu = useCallback(() => {
+    if (userMenuTimer.current) clearTimeout(userMenuTimer.current);
+    userMenuTimer.current = setTimeout(() => setUserMenuOpen(false), 220);
+  }, []);
+  useEffect(() => () => { if (userMenuTimer.current) clearTimeout(userMenuTimer.current); }, []);
+  useEffect(() => {
+    if (!userMenuOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (userMenuRef.current && !userMenuRef.current.contains(e.target as Node)) setUserMenuOpen(false);
+    };
+    document.addEventListener('mousedown', onDown);
+    return () => document.removeEventListener('mousedown', onDown);
+  }, [userMenuOpen]);
+
   if (authLoading || setupPhase === 'loading') return <div className="h-full flex items-center justify-center text-gray-400">{t('user.loading')}</div>;
   if (setupPhase !== 'complete' && !user) return <InitWizard onComplete={() => {
     setSetupPhase('complete');
@@ -793,13 +836,17 @@ export default function Home() {
                   return (
                     <button key={s.id} onClick={() => handleQuickLink(s)}
                       className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-gray-200 text-xs text-gray-500 hover:border-indigo-500 hover:text-indigo-500 hover:bg-indigo-50 transition-all">
-                      <span className="text-sm">{icon?.startsWith('img:') ? <img src={icon.slice(4)} alt="" width={16} height={16} className="inline rounded-sm object-cover" /> : icon}</span> {name}
+                      <span className="text-sm flex items-center">{kubaiIconFor(icon) ? (
+                        <KubaiPanelIcon icon={icon} size={16} color="currentColor" />
+                      ) : icon?.startsWith('img:') ? (
+                        <img src={icon.slice(4)} alt="" width={16} height={16} className="inline rounded-sm object-cover" />
+                      ) : icon}</span> {name}
                     </button>
                   );
                 })}
                 <button onClick={() => setShowShortcutCustomize(true)}
                   className="flex items-center gap-1 px-2 py-1.5 rounded-lg border border-dashed border-gray-200 text-xs text-gray-400 hover:border-gray-400 hover:text-gray-600 transition-all">
-                  ⋯
+                  <MoreHorizontal size={14} color="currentColor" strokeWidth={1.8} trigger="none" />
                 </button>
               </div>
             </>
@@ -856,42 +903,138 @@ export default function Home() {
       <div className="flex flex-1 min-h-0">
       <Sidebar active={activePanelId ?? 'chat'} onNavigate={handleNavigate} panels={sidebarPanels} onCustomize={() => setShowCustomize(true)} />
 
-      <div className="flex flex-1 overflow-hidden relative">
-        {/* Content area — keep-alive: open panels stay mounted, hidden via CSS; tabs switch active */}
-        {activePanelId && (
-          <div className="flex-1 flex flex-col bg-white min-w-0">
-            <div className="h-11 bg-white border-b border-gray-200 flex items-center px-2 gap-1 shrink-0 overflow-x-auto">
-              {openPanels.map(id => {
-                const p = sidebarPanels.find(sp => sp.id === id);
-                const isActive = id === activePanelId;
-                return (
-                  <div
-                    key={id}
-                    onClick={() => activatePanel(id)}
-                    className={`flex items-center gap-1.5 pl-2.5 pr-1 py-1 rounded-md text-sm cursor-pointer shrink-0 select-none ${
-                      isActive ? 'bg-indigo-50 text-indigo-600 font-medium' : 'text-gray-500 hover:bg-gray-100 hover:text-gray-700'
-                    }`}
-                  >
-                    {p?.icon?.startsWith('img:') ? (
-                      <img src={p.icon.slice(4)} alt="" width={15} height={15} className="rounded-sm object-cover" />
-                    ) : p?.icon && !p.icon.includes(':') ? (
-                      <span className="text-xs leading-none">{p.icon}</span>
-                    ) : null}
-                    <span className="whitespace-nowrap">{p?.name ?? id}</span>
+      <div className="flex flex-1 flex-col overflow-hidden relative">
+        {/* 统一顶栏：左侧是「对话 + 已打开面板」的页签（可横向滚动），
+            右侧是会话历史、新对话、智能体选择、消息与账号等工具。
+            原先页签栏与聊天区顶栏是上下两行，合并后省下一行高度 */}
+
+
+        {/* 固定顶栏：左侧是当前视图名或已打开面板的页签，右侧是全局工具 */}
+        <div className="h-11 bg-white border-b border-gray-200 flex items-center gap-2 shrink-0 px-2">
+          <div className="jz-tabs-scroll flex items-center gap-1 min-w-0 overflow-x-auto flex-1">
+            {/* 对话是固定首项，点它回聊天视图 */}
+            <button
+              data-kubai-trigger
+              onClick={() => handleNavigate('chat')}
+              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-sm shrink-0 select-none transition-colors ${
+                activePanelId === null
+                  ? 'bg-[var(--jz-active-bg,#eef2ff)] text-[var(--jz-active-fg,#4f46e5)] font-medium'
+                  : 'text-gray-500 hover:bg-gray-100 hover:text-gray-700'
+              }`}
+            >
+              <Icon name="messages-square" size={15} />
+              <span className="whitespace-nowrap">{t('nav.chat')}</span>
+            </button>
+            {openPanels.length > 0 && <span className="w-px h-4 bg-gray-200 mx-0.5 shrink-0" />}
+            {openPanels.map(id => {
+              const p = sidebarPanels.find(sp => sp.id === id);
+              const isActive = id === activePanelId;
+              return (
+                <div
+                  key={id}
+                  data-kubai-trigger
+                  onClick={() => activatePanel(id)}
+                  className={`flex items-center gap-1.5 pl-2.5 pr-1 py-1 rounded-md text-sm cursor-pointer shrink-0 select-none transition-colors ${
+                    isActive ? 'bg-[var(--jz-active-bg,#eef2ff)] text-[var(--jz-active-fg,#4f46e5)] font-medium' : 'text-gray-500 hover:bg-gray-100 hover:text-gray-700'
+                  }`}
+                >
+                  {kubaiIconFor(p?.icon) ? (
+                    <KubaiPanelIcon icon={p?.icon} size={15} className="shrink-0" />
+                  ) : p?.icon?.startsWith('img:') ? (
+                    <img src={p.icon.slice(4)} alt="" width={15} height={15} className="rounded-sm object-cover shrink-0" />
+                  ) : p?.icon && !p.icon.includes(':') ? (
+                    <span className="text-xs leading-none">{p.icon}</span>
+                  ) : null}
+                  <span className="whitespace-nowrap">{p?.name ?? id}</span>
+                  {/* 关闭按钮只在当前页签上出现，避免一排 × 显得杂乱 */}
+                  {isActive && (
                     <button
                       onClick={(e) => { e.stopPropagation(); closePanel(id); }}
                       className="text-gray-400 hover:text-gray-600 hover:bg-gray-200/70 rounded px-1 py-0.5 text-xs leading-none"
-                    >✕</button>
-                  </div>
-                );
-              })}
-              <div className="flex-1" />
-              <button
-                onClick={() => { setExpanded(!expanded); setShowFloating(false); }}
-                className="text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded px-1.5 py-0.5 text-sm shrink-0"
-                title={expanded ? t('user.showChat') : t('user.expandFull')}
-              >{expanded ? '◧' : '⛶'}</button>
+                      title={t('common.close')}
+                    ><X size={11} color="currentColor" strokeWidth={2} trigger="none" /></button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+          <div className="flex items-center gap-2 shrink-0 pl-3 border-l border-gray-200">
+            <div data-kubai-trigger>
+              <MobileAccessQr url={mobileAccessUrl} />
             </div>
+            <div data-kubai-trigger>
+              <InboxBell token={token} />
+            </div>
+          {/* 外观设置：与「设置 → 外观」同一份配置 */}
+          <button
+            data-kubai-trigger
+            onClick={() => setShowAppearance(true)}
+            className="w-8 h-8 rounded-lg text-gray-400 hover:text-indigo-600 hover:bg-indigo-50 inline-flex items-center justify-center transition-colors"
+            title="外观设置"
+            aria-label="外观设置"
+          >
+            <Icon name="palette" size={17} />
+          </button>
+            <div className="relative group" data-kubai-trigger>
+              <div className="w-8 h-8 rounded-full bg-indigo-600 text-white flex items-center justify-center text-xs font-semibold cursor-pointer">
+                {(user.username || user.name).charAt(0)}
+              </div>
+              <div className="hidden group-hover:block absolute right-0 top-8 bg-white border border-gray-200 rounded-lg p-2 min-w-[140px] shadow-lg z-50">
+                <div className="px-2 py-1 text-sm font-medium">{user.username || user.name}</div>
+                {/* <div className="px-2 py-0.5 text-xs text-gray-400">{getRoleName(user.role)}</div>
+                <div className="px-2 py-0.5 text-xs text-gray-400">{user.name} · {user.email}</div> */}
+                <div className="border-t border-gray-100 my-1"></div>
+                <div className="relative group/lang">
+                  <button className="w-full text-left px-2 py-1 text-xs text-gray-500 hover:text-gray-700 hover:bg-gray-50 rounded flex items-center justify-between">
+                    <span>🌐 {t('user.language')}</span>
+                    <span className="text-[10px] text-gray-300 ml-2">{LOCALES.find(l => l.value === locale)?.label} ▸</span>
+                  </button>
+                  <div className="hidden group-hover/lang:block absolute right-full top-0 mr-1 bg-white border border-gray-200 rounded-lg py-1 shadow-lg min-w-[120px] z-50">
+                    {LOCALES.map(l => (
+                      <button key={l.value} onClick={() => setLocale(l.value)}
+                        className={`w-full text-left px-3 py-1.5 text-xs hover:bg-gray-50 ${locale === l.value ? 'text-indigo-600 font-medium' : 'text-gray-500'}`}>
+                        {locale === l.value && <span className="mr-1">✓</span>}{l.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="relative group/msg">
+                  <button className="w-full text-left px-2 py-1 text-xs text-gray-500 hover:text-gray-700 hover:bg-gray-50 rounded flex items-center justify-between">
+                    <span>🔔 {t('msgDisplay.title')}</span>
+                    <span className="text-[10px] text-gray-300">▸</span>
+                  </button>
+                  <div className="hidden group-hover/msg:block absolute right-full top-0 mr-1 bg-white border border-gray-200 rounded-lg py-1 shadow-lg min-w-[160px] z-50">
+                    {(['toolProcess', 'toolResult', 'sourceRef'] as const).map(key => {
+                      const globalOff = msgDisplay.isDisabledByGlobal(key);
+                      const agentOff = msgDisplay.isDisabledByAgent(key);
+                      const disabled = globalOff || agentOff;
+                      const checked = msgDisplay.shouldShow(key);
+                      return (
+                        <label key={key} className={`flex items-center gap-2 px-3 py-1.5 text-xs ${disabled ? 'opacity-40' : 'hover:bg-gray-50 cursor-pointer'}`}>
+                          <input type="checkbox" checked={checked} disabled={disabled}
+                            onChange={() => msgDisplay.saveUser('_all', { [key]: !checked })}
+                            className="rounded border-gray-300 text-indigo-600" />
+                          {t(`msgDisplay.${key}`)}
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+                <button onClick={() => setShowEmailPanel(true)} className="w-full text-left px-2 py-1 text-xs text-gray-500 hover:text-gray-700 hover:bg-gray-50 rounded">
+                  ✉️ 我的邮箱
+                </button>
+                <div className="border-t border-gray-100 my-1"></div>
+                <button onClick={handleLogout} className="w-full text-left px-2 py-1 text-xs text-gray-500 hover:text-red-500 hover:bg-gray-50 rounded">{t('user.logout')}</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div className="flex flex-1 overflow-hidden relative">
+        {/* Content area — keep-alive: open panels stay mounted, hidden via CSS; tabs switch active
+            切换到对话视图（activePanelId === null）时只隐藏、不卸载，面板内的状态不会丢 */}
+        {openPanels.length > 0 && (
+          <div className={`flex-1 flex-col bg-white min-w-0 ${activePanelId ? 'flex' : 'hidden'}`}>
             <div className="flex-1 overflow-hidden relative min-h-0">
               {openPanels.includes('cfg') && <div className={activePanelId === 'cfg' ? 'h-full' : 'hidden'}><SettingsPanel /></div>}
               {openPanels.includes('cw') && <div className={activePanelId === 'cw' ? 'h-full' : 'hidden'}><CoWorkerPanel /></div>}
@@ -966,9 +1109,11 @@ export default function Home() {
         <div className={`flex flex-col bg-white relative ${
           isFloating ? 'hidden' : isAside ? 'shrink-0' : 'flex-1'
         }`} style={isAside ? { width: chatWidth } : { width: 'auto' }}>
+
+          {/* 对话区顶栏：会话操作与当前智能体，宽度随对话区，不占用全局顶栏 */}
           <div className="h-11 flex items-center px-4 border-b border-gray-200 shrink-0">
-            <button onClick={() => setShowSessionList(!showSessionList)} className="text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded px-1.5 py-0.5 mr-2 text-sm" title={t('user.sessionHistory')}>☰</button>
-            <button onClick={() => { newSession(); setChatStarted(false); }} className="text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded px-1.5 py-0.5 mr-2 text-sm" title={t('user.newChat')}>✎</button>
+            <button data-kubai-trigger onClick={() => setShowSessionList(!showSessionList)} className="text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded px-1.5 py-0.5 mr-2 text-sm" title={t('user.sessionHistory')}>☰</button>
+            <button data-kubai-trigger onClick={() => { newSession(); setChatStarted(false); }} className="text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded px-1.5 py-0.5 mr-2 text-sm" title={t('user.newChat')}>✎</button>
             {/* CoWorker / Agent selector */}
             <div className="relative" ref={headerAgentMenuRef}>
               <button
@@ -1025,64 +1170,6 @@ export default function Home() {
               <button onClick={() => { setExpanded(true); setShowFloating(true); }}
                 className="text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded px-1.5 py-0.5 mr-2 text-sm" title={t('user.floatingMode')}>⬡</button>
             )}
-            <div className="mr-2">
-              <MobileAccessQr url={mobileAccessUrl} />
-            </div>
-            <div className="mr-2">
-              <InboxBell token={token} />
-            </div>
-            <div className="relative group">
-              <div className="w-8 h-8 rounded-full bg-indigo-600 text-white flex items-center justify-center text-xs font-semibold cursor-pointer">
-                {(user.username || user.name).charAt(0)}
-              </div>
-              <div className="hidden group-hover:block absolute right-0 top-9 bg-white border border-gray-200 rounded-lg p-2 min-w-[140px] shadow-lg z-50">
-                <div className="px-2 py-1 text-sm font-medium">{user.username || user.name}</div>
-                {/* <div className="px-2 py-0.5 text-xs text-gray-400">{getRoleName(user.role)}</div>
-                <div className="px-2 py-0.5 text-xs text-gray-400">{user.name} · {user.email}</div> */}
-                <div className="border-t border-gray-100 my-1"></div>
-                <div className="relative group/lang">
-                  <button className="w-full text-left px-2 py-1 text-xs text-gray-500 hover:text-gray-700 hover:bg-gray-50 rounded flex items-center justify-between">
-                    <span>🌐 {t('user.language')}</span>
-                    <span className="text-[10px] text-gray-300 ml-2">{LOCALES.find(l => l.value === locale)?.label} ▸</span>
-                  </button>
-                  <div className="hidden group-hover/lang:block absolute right-full top-0 mr-1 bg-white border border-gray-200 rounded-lg py-1 shadow-lg min-w-[120px] z-50">
-                    {LOCALES.map(l => (
-                      <button key={l.value} onClick={() => setLocale(l.value)}
-                        className={`w-full text-left px-3 py-1.5 text-xs hover:bg-gray-50 ${locale === l.value ? 'text-indigo-600 font-medium' : 'text-gray-500'}`}>
-                        {locale === l.value && <span className="mr-1">✓</span>}{l.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-                <div className="relative group/msg">
-                  <button className="w-full text-left px-2 py-1 text-xs text-gray-500 hover:text-gray-700 hover:bg-gray-50 rounded flex items-center justify-between">
-                    <span>🔔 {t('msgDisplay.title')}</span>
-                    <span className="text-[10px] text-gray-300">▸</span>
-                  </button>
-                  <div className="hidden group-hover/msg:block absolute right-full top-0 mr-1 bg-white border border-gray-200 rounded-lg py-1 shadow-lg min-w-[160px] z-50">
-                    {(['toolProcess', 'toolResult', 'sourceRef'] as const).map(key => {
-                      const globalOff = msgDisplay.isDisabledByGlobal(key);
-                      const agentOff = msgDisplay.isDisabledByAgent(key);
-                      const disabled = globalOff || agentOff;
-                      const checked = msgDisplay.shouldShow(key);
-                      return (
-                        <label key={key} className={`flex items-center gap-2 px-3 py-1.5 text-xs ${disabled ? 'opacity-40' : 'hover:bg-gray-50 cursor-pointer'}`}>
-                          <input type="checkbox" checked={checked} disabled={disabled}
-                            onChange={() => msgDisplay.saveUser('_all', { [key]: !checked })}
-                            className="rounded border-gray-300 text-indigo-600" />
-                          {t(`msgDisplay.${key}`)}
-                        </label>
-                      );
-                    })}
-                  </div>
-                </div>
-                <button onClick={() => setShowEmailPanel(true)} className="w-full text-left px-2 py-1 text-xs text-gray-500 hover:text-gray-700 hover:bg-gray-50 rounded">
-                  ✉️ 我的邮箱
-                </button>
-                <div className="border-t border-gray-100 my-1"></div>
-                <button onClick={handleLogout} className="w-full text-left px-2 py-1 text-xs text-gray-500 hover:text-red-500 hover:bg-gray-50 rounded">{t('user.logout')}</button>
-              </div>
-            </div>
           </div>
 
           {/* Chat content + session list overlay */}
@@ -1098,8 +1185,11 @@ export default function Home() {
             />
             {renderChatContent(isAside)}
           </div>
-        </div>
       </div>
+        </div>
+        </div>
+
+      <AppearanceDrawer open={showAppearance} onClose={() => setShowAppearance(false)} />
 
       {showCustomize && (
         <SidebarCustomizeModal

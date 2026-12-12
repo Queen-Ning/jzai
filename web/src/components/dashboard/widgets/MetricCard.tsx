@@ -1,5 +1,7 @@
 'use client';
 
+import { Icon } from '@/components/ui/Icon';
+
 interface MetricCardProps {
   title: string;
   data: {
@@ -55,8 +57,8 @@ export default function MetricCard({ title, data, config, bindingRow }: MetricCa
       <div className="flex items-start justify-between">
         <span className="text-sm text-[var(--jz-muted)] leading-snug">{resolvedTitle}</span>
         {icon && (
-          <span className={`w-10 h-10 rounded-xl ${iconBg} flex items-center justify-center text-xl shrink-0 ml-2`}>
-            {icon}
+          <span className={`w-10 h-10 rounded-xl ${iconBg} flex items-center justify-center shrink-0 ml-2`}>
+            <Icon glyph={icon} size={20} />
           </span>
         )}
       </div>

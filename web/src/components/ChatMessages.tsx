@@ -9,6 +9,7 @@ import type { ChatMessage, PendingConfirm } from '@/hooks/useChat';
 import ConfirmFormCard from '@/components/ConfirmFormDialog';
 import InlineChart from '@/components/dashboard/InlineChart';
 import { getMainUrl } from '@/lib/env';
+import { Icon } from '@/components/ui/Icon';
 const MAIN_URL = getMainUrl();
 
 // 「保存到知识库」专用：原 @/modules/kb/lib/api 的 apiFetch（kb 模块已迁入企业WIKI APP）
@@ -316,7 +317,7 @@ const AssistantContent = memo(function AssistantContent({ msg, isLast, shouldSho
     )}
     {shouldShow('sourceRef') && msg.source && (
       <div className="text-[10px] text-gray-400 mt-1">
-        📎 <a href="#" className="text-indigo-500 hover:underline">{msg.source.file}{msg.source.page ? ` (${t('chat.page', { page: msg.source.page })})` : ''}</a>
+        <Icon name="paperclip" size={10} className="inline-block align-middle mr-0.5" /><a href="#" className="text-indigo-500 hover:underline">{msg.source.file}{msg.source.page ? ` (${t('chat.page', { page: msg.source.page })})` : ''}</a>
       </div>
     )}
     {msg.model !== undefined && <div className="flex items-center gap-2 mt-1.5">
@@ -505,7 +506,7 @@ const SaveKbCard = memo(function SaveKbCard({ data }: { data: { title?: string; 
 
   return (
     <div className="mb-2 rounded-lg border border-blue-200 bg-blue-50/50 px-3 py-2.5 text-xs">
-      <div className="flex items-center gap-1.5 font-medium text-blue-700 mb-1.5">💡 建议保存到知识库</div>
+      <div className="flex items-center gap-1.5 font-medium text-blue-700 mb-1.5"><Icon name="lightbulb" size={13} />建议保存到知识库</div>
       <div className="text-gray-700 mb-1"><span className="text-gray-400">标题：</span>{title}</div>
       {(category || tags.length > 0) && (
         <div className="text-gray-500 mb-1.5">
@@ -529,7 +530,7 @@ const SaveKbCard = memo(function SaveKbCard({ data }: { data: { title?: string; 
             state === 'saved' ? 'bg-green-100 text-green-600 cursor-default'
             : state === 'saving' ? 'bg-blue-100 text-blue-400 cursor-wait'
             : 'bg-blue-500 text-white hover:bg-blue-600'}`}>
-          {state === 'saved' ? '✓ 已保存' : state === 'saving' ? '保存中…' : '保存到知识库'}
+          {state === 'saved' ? <><Icon name="check" size={12} className="inline-block align-middle mr-0.5" />已保存</> : state === 'saving' ? '保存中…' : '保存到知识库'}
         </button>
         {state === 'error' && <span className="text-red-500 text-[11px]">保存失败，请重试</span>}
         {state === 'idle' && <span className="text-gray-400 text-[11px]">仅你确认后才会写入</span>}

@@ -18,7 +18,7 @@ export class DashboardController {
   @Post()
   async createDashboard(
     @Headers('authorization') auth: string,
-    @Body() body: { name?: string; description?: string; theme?: 'light' | 'dark' },
+    @Body() body: { name?: string; description?: string; theme?: 'light' | 'dark' | 'system' },
   ) {
     const user = this.requireUser(auth);
     return this.dashboardService.createDashboard(user.id, body.name || '我的仪表盘', body.description, body.theme);
@@ -36,7 +36,7 @@ export class DashboardController {
   async updateDashboard(
     @Headers('authorization') auth: string,
     @Param('id') id: string,
-    @Body() body: { name?: string; description?: string; theme?: 'light' | 'dark' },
+    @Body() body: { name?: string; description?: string; theme?: 'light' | 'dark' | 'system' },
   ) {
     const user = this.requireUser(auth);
     const dashboard = await this.dashboardService.updateDashboard(id, user.id, body);

@@ -3,6 +3,12 @@
 import { useState, useRef, useEffect, KeyboardEvent, DragEvent } from 'react';
 import { useI18n } from '@/i18n';
 import { Attachment } from '@/hooks/useChat';
+import Paperclip from 'kubai-icons-react/line/icons/paperclip';
+import Send from 'kubai-icons-react/line/icons/send';
+import Square from 'kubai-icons-react/line/icons/square';
+import Plus from 'kubai-icons-react/line/icons/plus';
+import { Icon } from '@/components/ui/Icon';
+import { AgentIcon } from '@/components/AgentIcon';
 
 interface AgentInfo {
   id: string;
@@ -231,8 +237,8 @@ export default function ChatInput({ onSend, onFileAttach, onAgentSelect, activeA
         <div className="flex flex-wrap gap-1.5 px-4 pt-2">
           {pendingAttachments.map((a, i) => (
             <span key={i} className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-indigo-50 text-xs text-indigo-600 border border-indigo-100">
-              📎 {a.fileName}
-              <button onClick={() => onRemoveAttachment?.(i)} className="text-indigo-300 hover:text-indigo-500 ml-0.5">✕</button>
+              <Icon name="paperclip" size={12} className="shrink-0" /> {a.fileName}
+              <button onClick={() => onRemoveAttachment?.(i)} className="text-indigo-300 hover:text-indigo-500 ml-0.5"><Icon name="x" size={11} /></button>
             </span>
           ))}
         </div>
@@ -285,7 +291,7 @@ export default function ChatInput({ onSend, onFileAttach, onAgentSelect, activeA
             onClick={() => onAgentSelect ? setShowAgentMenu(!showAgentMenu) : undefined}
             className="w-7 h-7 rounded-full border border-dashed border-gray-300 flex items-center justify-center text-sm text-gray-400 hover:border-indigo-500 hover:text-indigo-500 hover:bg-indigo-50 transition-all"
           >
-            ＋
+            <Plus size={14} color="currentColor" strokeWidth={1.8} trigger="none" />
           </button>
           {showAgentMenu && onAgentSelect && agentList && (
             <div className={`absolute left-0 bg-white border border-gray-200 rounded-lg shadow-xl py-1 min-w-[160px] ${menuUp ? 'bottom-9' : 'top-9'}`}
@@ -324,8 +330,8 @@ export default function ChatInput({ onSend, onFileAttach, onAgentSelect, activeA
           const info = agentList?.find(a => a.id === activeAgent);
           return (
             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-indigo-50 text-xs text-indigo-600 border border-indigo-200">
-              {info?.icon || '🔮'} {info?.name || activeAgent}
-              <button onClick={onClearAgent} className="text-indigo-300 hover:text-indigo-600 ml-0.5 leading-none">✕</button>
+              <AgentIcon agent={info} size={14} /> {info?.name || activeAgent}
+              <button onClick={onClearAgent} className="text-indigo-300 hover:text-indigo-600 ml-0.5 leading-none"><Icon name="x" size={11} /></button>
             </span>
           );
         })()}
@@ -338,7 +344,7 @@ export default function ChatInput({ onSend, onFileAttach, onAgentSelect, activeA
             </button>
             {onRemoveSuggestion && (
               <button onClick={(e) => { e.stopPropagation(); onRemoveSuggestion(i); }}
-                className="pr-1.5 text-[9px] text-gray-300 hover:text-red-400 opacity-0 group-hover:opacity-100 transition-opacity">✕</button>
+                className="pr-1.5 text-[9px] text-gray-300 hover:text-red-400 opacity-0 group-hover:opacity-100 transition-opacity"><Icon name="x" size={10} /></button>
             )}
           </span>
         ))}
@@ -352,16 +358,16 @@ export default function ChatInput({ onSend, onFileAttach, onAgentSelect, activeA
         <input type="file" ref={fileRef} className="hidden" accept={ACCEPT_EXTS}
           onChange={(e) => { const f = e.target.files?.[0]; if (f) onFileAttach?.(f); if (fileRef.current) fileRef.current.value = ''; }} />
         <button onClick={() => fileRef.current?.click()}
-          className="w-8 h-8 rounded-lg flex items-center justify-center text-gray-400 hover:bg-gray-100 hover:text-gray-600 transition-all" title={t('chat.upload')}>📎</button>
+          className="w-8 h-8 rounded-lg flex items-center justify-center text-gray-400 hover:bg-gray-100 hover:text-gray-600 transition-all" title={t('chat.upload')}><Paperclip size={16} color="currentColor" strokeWidth={1.8} trigger="none" /></button>
 
         {/* Send / Stop */}
         {disabled ? (
           <button onClick={onStop} className="w-8 h-8 rounded-lg flex items-center justify-center bg-gray-500 text-white hover:bg-red-500 transition-colors" title="停止生成">
-            <span className="w-3 h-3 rounded-sm bg-white" />
+            <Square size={11} color="currentColor" strokeWidth={2.6} trigger="none" className="fill-current" />
           </button>
         ) : (
           <button onClick={handleSend} disabled={!text.trim() || !!offlineHint}
-            className="w-8 h-8 rounded-lg flex items-center justify-center bg-indigo-600 text-white hover:bg-indigo-700 transition-all disabled:opacity-40" title={offlineHint || t('chat.send')}>➤</button>
+            className="w-8 h-8 rounded-lg flex items-center justify-center bg-indigo-600 text-white hover:bg-indigo-700 transition-all disabled:opacity-40" title={offlineHint || t('chat.send')}><Send size={15} color="currentColor" strokeWidth={1.8} trigger="none" /></button>
         )}
       </div>
     </div>
