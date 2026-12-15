@@ -1,0 +1,133 @@
+/* ═══════════════════════════════════════════════════════════════
+   令牌 → Tailwind 的绑定层
+   ───────────────────────────────────────────────────────────────
+   作用：把 Tailwind 默认调色板与字号刻度重绑到 --jz-* 令牌上。
+   效果：组件里原有的 text-gray-400 / bg-indigo-600 / text-sm 等类名
+         无需任何改动，就会跟随令牌变化。
+
+   每个 var() 都保留原值作为 fallback，令牌缺失时自动回退，不会白屏。
+   ═══════════════════════════════════════════════════════════════ */
+
+@theme {
+  /* ── 调色板重绑（组件里用到多少色就绑多少，共 86 个）─── */
+  --color-gray-50: var(--jz-color-gray-50, oklch(98.5% 0.002 247.839));
+  --color-gray-100: var(--jz-color-gray-100, oklch(96.7% 0.003 264.542));
+  --color-gray-200: var(--jz-color-gray-200, oklch(92.8% 0.006 264.531));
+  --color-gray-300: var(--jz-color-gray-300, oklch(87.2% 0.01 258.338));
+  --color-gray-400: var(--jz-color-gray-400, oklch(70.7% 0.022 261.325));
+  --color-gray-500: var(--jz-color-gray-500, oklch(55.1% 0.027 264.364));
+  --color-gray-600: var(--jz-color-gray-600, oklch(44.6% 0.03 256.802));
+  --color-gray-700: var(--jz-color-gray-700, oklch(37.3% 0.034 259.733));
+  --color-gray-800: var(--jz-color-gray-800, oklch(27.8% 0.033 256.848));
+  --color-gray-900: var(--jz-color-gray-900, oklch(21% 0.034 264.665));
+  --color-slate-200: var(--jz-color-slate-200, oklch(92.9% 0.013 255.508));
+  --color-indigo-50: var(--jz-color-indigo-50, oklch(96.2% 0.018 272.314));
+  --color-indigo-100: var(--jz-color-indigo-100, oklch(93% 0.034 272.788));
+  --color-indigo-200: var(--jz-color-indigo-200, oklch(87% 0.065 274.039));
+  --color-indigo-300: var(--jz-color-indigo-300, oklch(78.5% 0.115 274.713));
+  --color-indigo-400: var(--jz-color-indigo-400, oklch(67.3% 0.182 276.935));
+  --color-indigo-500: var(--jz-color-indigo-500, oklch(58.5% 0.233 277.117));
+  --color-indigo-600: var(--jz-color-indigo-600, oklch(51.1% 0.262 276.966));
+  --color-indigo-700: var(--jz-color-indigo-700, oklch(45.7% 0.24 277.023));
+  --color-indigo-800: var(--jz-color-indigo-800, oklch(39.8% 0.195 277.366));
+  --color-blue-50: var(--jz-color-blue-50, oklch(97% 0.014 254.604));
+  --color-blue-100: var(--jz-color-blue-100, oklch(93.2% 0.032 255.585));
+  --color-blue-200: var(--jz-color-blue-200, oklch(88.2% 0.059 254.128));
+  --color-blue-400: var(--jz-color-blue-400, oklch(70.7% 0.165 254.624));
+  --color-blue-500: var(--jz-color-blue-500, oklch(62.3% 0.214 259.815));
+  --color-blue-600: var(--jz-color-blue-600, oklch(54.6% 0.245 262.881));
+  --color-blue-700: var(--jz-color-blue-700, oklch(48.8% 0.243 264.376));
+  --color-blue-800: var(--jz-color-blue-800, oklch(42.4% 0.199 265.638));
+  --color-cyan-50: var(--jz-color-cyan-50, oklch(98.4% 0.019 200.873));
+  --color-cyan-100: var(--jz-color-cyan-100, oklch(95.6% 0.045 203.388));
+  --color-cyan-200: var(--jz-color-cyan-200, oklch(91.7% 0.08 205.041));
+  --color-cyan-400: var(--jz-color-cyan-400, oklch(78.9% 0.154 211.53));
+  --color-cyan-600: var(--jz-color-cyan-600, oklch(60.9% 0.126 221.723));
+  --color-cyan-700: var(--jz-color-cyan-700, oklch(52% 0.105 223.128));
+  --color-emerald-50: var(--jz-color-emerald-50, oklch(97.9% 0.021 166.113));
+  --color-emerald-100: var(--jz-color-emerald-100, oklch(95% 0.052 163.051));
+  --color-emerald-200: var(--jz-color-emerald-200, oklch(90.5% 0.093 164.15));
+  --color-emerald-400: var(--jz-color-emerald-400, oklch(76.5% 0.177 163.223));
+  --color-emerald-500: var(--jz-color-emerald-500, oklch(69.6% 0.17 162.48));
+  --color-emerald-600: var(--jz-color-emerald-600, oklch(59.6% 0.145 163.225));
+  --color-emerald-700: var(--jz-color-emerald-700, oklch(50.8% 0.118 165.612));
+  --color-emerald-800: var(--jz-color-emerald-800, oklch(43.2% 0.095 166.913));
+  --color-green-50: var(--jz-color-green-50, oklch(98.2% 0.018 155.826));
+  --color-green-100: var(--jz-color-green-100, oklch(96.2% 0.044 156.743));
+  --color-green-200: var(--jz-color-green-200, oklch(92.5% 0.084 155.995));
+  --color-green-300: var(--jz-color-green-300, oklch(87.1% 0.15 154.449));
+  --color-green-400: var(--jz-color-green-400, oklch(79.2% 0.209 151.711));
+  --color-green-500: var(--jz-color-green-500, oklch(72.3% 0.219 149.579));
+  --color-green-600: var(--jz-color-green-600, oklch(62.7% 0.194 149.214));
+  --color-green-700: var(--jz-color-green-700, oklch(52.7% 0.154 150.069));
+  --color-green-800: var(--jz-color-green-800, oklch(44.8% 0.119 151.328));
+  --color-yellow-100: var(--jz-color-yellow-100, oklch(97.3% 0.071 103.193));
+  --color-yellow-200: var(--jz-color-yellow-200, oklch(94.5% 0.129 101.54));
+  --color-amber-50: var(--jz-color-amber-50, oklch(98.7% 0.022 95.277));
+  --color-amber-100: var(--jz-color-amber-100, oklch(96.2% 0.059 95.617));
+  --color-amber-200: var(--jz-color-amber-200, oklch(92.4% 0.12 95.746));
+  --color-amber-300: var(--jz-color-amber-300, oklch(87.9% 0.169 91.605));
+  --color-amber-400: var(--jz-color-amber-400, oklch(82.8% 0.189 84.429));
+  --color-amber-500: var(--jz-color-amber-500, oklch(76.9% 0.188 70.08));
+  --color-amber-600: var(--jz-color-amber-600, oklch(66.6% 0.179 58.318));
+  --color-amber-700: var(--jz-color-amber-700, oklch(55.5% 0.163 48.998));
+  --color-amber-800: var(--jz-color-amber-800, oklch(47.3% 0.137 46.201));
+  --color-amber-900: var(--jz-color-amber-900, oklch(41.4% 0.112 45.904));
+  --color-orange-50: var(--jz-color-orange-50, oklch(98% 0.016 73.684));
+  --color-orange-100: var(--jz-color-orange-100, oklch(95.4% 0.038 75.164));
+  --color-orange-200: var(--jz-color-orange-200, oklch(90.1% 0.076 70.697));
+  --color-orange-400: var(--jz-color-orange-400, oklch(75% 0.183 55.934));
+  --color-orange-500: var(--jz-color-orange-500, oklch(70.5% 0.213 47.604));
+  --color-orange-600: var(--jz-color-orange-600, oklch(64.6% 0.222 41.116));
+  --color-orange-700: var(--jz-color-orange-700, oklch(55.3% 0.195 38.402));
+  --color-red-50: var(--jz-color-red-50, oklch(97.1% 0.013 17.38));
+  --color-red-100: var(--jz-color-red-100, oklch(93.6% 0.032 17.717));
+  --color-red-200: var(--jz-color-red-200, oklch(88.5% 0.062 18.334));
+  --color-red-300: var(--jz-color-red-300, oklch(80.8% 0.114 19.571));
+  --color-red-400: var(--jz-color-red-400, oklch(70.4% 0.191 22.216));
+  --color-red-500: var(--jz-color-red-500, oklch(63.7% 0.237 25.331));
+  --color-red-600: var(--jz-color-red-600, oklch(57.7% 0.245 27.325));
+  --color-red-700: var(--jz-color-red-700, oklch(50.5% 0.213 27.518));
+  --color-red-800: var(--jz-color-red-800, oklch(44.4% 0.177 26.899));
+  --color-rose-100: var(--jz-color-rose-100, oklch(94.1% 0.03 12.58));
+  --color-purple-50: var(--jz-color-purple-50, oklch(97.7% 0.014 308.299));
+  --color-purple-100: var(--jz-color-purple-100, oklch(94.6% 0.033 307.174));
+  --color-purple-200: var(--jz-color-purple-200, oklch(90.2% 0.063 306.703));
+  --color-purple-300: var(--jz-color-purple-300, oklch(82.7% 0.119 306.383));
+  --color-purple-500: var(--jz-color-purple-500, oklch(62.7% 0.265 303.9));
+  --color-purple-600: var(--jz-color-purple-600, oklch(55.8% 0.288 302.321));
+
+  /* ── 字号重绑 ─────────────────────────────────────────── */
+  --text-2xs: var(--jz-text-2xs, 10px);
+  --text-2xs--line-height: var(--jz-text-2xs--line-height, 14px);
+  --text-3xs: var(--jz-text-3xs, 9px);
+  --text-3xs--line-height: var(--jz-text-3xs--line-height, 13px);
+  --text-xs: var(--jz-text-xs, 0.75rem);
+  --text-xs--line-height: var(--jz-text-xs--line-height, calc(1 / 0.75));
+  --text-sm: var(--jz-text-sm, 0.875rem);
+  --text-sm--line-height: var(--jz-text-sm--line-height, calc(1.25 / 0.875));
+  --text-base: var(--jz-text-base, 1rem);
+  --text-base--line-height: var(--jz-text-base--line-height, calc(1.5 / 1));
+  --text-lg: var(--jz-text-lg, 1.125rem);
+  --text-lg--line-height: var(--jz-text-lg--line-height, calc(1.75 / 1.125));
+  --text-xl: var(--jz-text-xl, 1.25rem);
+  --text-xl--line-height: var(--jz-text-xl--line-height, calc(1.75 / 1.25));
+  --text-2xl: var(--jz-text-2xl, 1.5rem);
+  --text-2xl--line-height: var(--jz-text-2xl--line-height, calc(2 / 1.5));
+  --text-3xl: var(--jz-text-3xl, 1.875rem);
+  --text-3xl--line-height: var(--jz-text-3xl--line-height, calc(2.25 / 1.875));
+  --text-4xl: var(--jz-text-4xl, 2.25rem);
+  --text-4xl--line-height: var(--jz-text-4xl--line-height, calc(2.5 / 2.25));
+  --text-xs-plus: var(--jz-text-xs-plus, 11px);
+  --text-xs-plus--line-height: var(--jz-text-xs-plus--line-height, 15px);
+
+  /* ── 字族重绑（原有 --font-sans 指向未安装的 Geist，此处改为真实栈）── */
+  --font-sans: var(--jz-font-sans);
+  --font-mono: var(--jz-font-mono);
+
+  /* ── 字重重绑 ─────────────────────────────────────────── */
+  --font-weight-normal: var(--jz-font-weight-normal, 400);
+  --font-weight-medium: var(--jz-font-weight-medium, 500);
+  --font-weight-semibold: var(--jz-font-weight-semibold, 600);
+  --font-weight-bold: var(--jz-font-weight-bold, 700);
+}

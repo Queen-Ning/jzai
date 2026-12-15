@@ -4,6 +4,7 @@ import { useState, useRef, useEffect, useCallback } from 'react';
 import { useI18n } from '@/i18n';
 import type { SidebarPanel } from '@/hooks/useSidebar';
 import PanelIcon from '@/components/PanelIcon';
+import MoreHorizontal from 'kubai-icons-react/line/icons/more-horizontal';
 
 interface SidebarProps {
   active: string;
@@ -17,6 +18,16 @@ export default function Sidebar({ active, onNavigate, panels, onCustomize }: Sid
   const [openGroup, setOpenGroup] = useState<string | null>(null);
   const [popoverPos, setPopoverPos] = useState<{ top: number; left: number }>({ top: 0, left: 0 });
   const popoverRef = useRef<HTMLDivElement>(null);
+
+  // 图标选择器「从 应用 中载入更多图标」→ 打开应用面板
+  useEffect(() => {
+    const onOpenApps = () => {
+      setOpenGroup(null);
+      onNavigate('apps');
+    };
+    window.addEventListener('jianzhi:open-apps', onOpenApps);
+    return () => window.removeEventListener('jianzhi:open-apps', onOpenApps);
+  }, [onNavigate]);
 
   const handleGroupClick = useCallback((groupName: string, e: React.MouseEvent) => {
     if (openGroup === groupName) { setOpenGroup(null); return; }
@@ -61,7 +72,7 @@ export default function Sidebar({ active, onNavigate, panels, onCustomize }: Sid
   const btnClass = (isActive: boolean) =>
     `flex flex-col items-center gap-0.5 py-2.5 rounded-lg text-[10px] transition-all w-full ${
       isActive
-        ? 'bg-indigo-50 text-indigo-600 font-medium'
+        ? 'bg-[var(--jz-active-bg,#eef2ff)] text-[var(--jz-active-fg,#4f46e5)] font-medium'
         : 'text-gray-700 hover:bg-gray-100 hover:text-gray-900'
     }`;
 
@@ -78,8 +89,8 @@ export default function Sidebar({ active, onNavigate, panels, onCustomize }: Sid
   };
 
   const renderButton = (item: SidebarPanel) => (
-    <button key={item.id} onClick={() => { onNavigate(item.id); setOpenGroup(null); }} className={btnClass(active === item.id)}>
-      <span className="text-xl leading-none"><PanelIcon icon={item.icon} /></span>
+    <button key={item.id} data-kubai-trigger onClick={() => { onNavigate(item.id); setOpenGroup(null); }} className={btnClass(active === item.id)}>
+      <span className="text-xl leading-none"><PanelIcon icon={item.icon} active={active === item.id} /></span>
       {panelName(item)}
     </button>
   );
@@ -90,13 +101,13 @@ export default function Sidebar({ active, onNavigate, panels, onCustomize }: Sid
     <div className="w-[54px] bg-white border-r border-gray-200 flex flex-col shrink-0 select-none relative z-40">
       {/* Logo → 关闭全部面板，回全屏对话页 */}
       <div className="py-3 flex justify-center border-b border-gray-200 cursor-pointer" onClick={() => onNavigate('chat')}>
-        <img src="/logo.png" alt={t('nav.brand')} className="w-9 h-9 object-contain" />
+        <img src="/logo.png" alt={t('nav.brand')} className="jz-brand-logo w-9 h-9 object-contain" />
       </div>
 
       <nav className="flex-1 flex flex-col gap-1 p-1.5 pt-3 overflow-y-auto">
         {/* Chat — always first（关闭全部面板、回全屏对话页） */}
-        <button onClick={() => onNavigate('chat')} className={btnClass(active === 'chat')}>
-          <span className="text-xl leading-none"><PanelIcon icon="img:/icons/chat.svg" /></span>
+        <button data-kubai-trigger onClick={() => onNavigate('chat')} className={btnClass(active === 'chat')}>
+          <span className="text-xl leading-none"><PanelIcon icon="img:/icons/chat.svg" active={active === 'chat'} /></span>
           {t('nav.chat')}
         </button>
 
@@ -104,11 +115,12 @@ export default function Sidebar({ active, onNavigate, panels, onCustomize }: Sid
         {groups.map(g => (
           <div key={g.name}>
             <button
+              data-kubai-trigger
               onClick={(e) => handleGroupClick(g.name, e)}
               className={btnClass(groupHasActive(g) || openGroup === g.name)}
             >
               <span className="relative text-xl leading-none">
-                <PanelIcon icon={g.items[0].icon} />
+                <PanelIcon icon={g.items[0].icon} active={groupHasActive(g)} />
                 <span className="absolute -bottom-0.5 -right-1.5 text-[7px] bg-gray-400 text-white rounded-sm px-0.5 leading-tight">
                   {g.items.length}
                 </span>
@@ -123,7 +135,7 @@ export default function Sidebar({ active, onNavigate, panels, onCustomize }: Sid
           const g = groups.find(g => g.name === openGroup);
           if (!g) return null;
           return (
-            <div ref={popoverRef} className="fixed bg-white border border-gray-200 rounded-lg shadow-lg py-1 z-50 min-w-[120px]"
+            <div ref={popoverRef} className="jz-pop-in fixed bg-white border border-gray-200 rounded-lg shadow-lg py-1 z-50 min-w-[120px]"
               style={{ top: popoverPos.top, left: popoverPos.left }}>
               <div className="text-[10px] text-gray-400 px-3 py-1">{g.name}</div>
               {g.items.map(item => (
@@ -134,7 +146,7 @@ export default function Sidebar({ active, onNavigate, panels, onCustomize }: Sid
                     active === item.id ? 'text-indigo-600 bg-indigo-50' : 'text-gray-600'
                   }`}
                 >
-                  <span><PanelIcon icon={item.icon} size={16} /></span>
+                  <span><PanelIcon icon={item.icon} size={16} active={active === item.id} /></span>
                   {panelName(item)}
                 </button>
               ))}
@@ -156,7 +168,7 @@ export default function Sidebar({ active, onNavigate, panels, onCustomize }: Sid
         {/* Customize button */}
         {onCustomize && (
           <button onClick={onCustomize} className="flex flex-col items-center gap-0.5 py-2 rounded-lg text-[10px] text-gray-600 hover:bg-gray-100 hover:text-gray-900 transition-all" title={t('nav.customizeSidebar')}>
-            <span className="text-sm leading-none">⋯</span>
+            <span className="leading-none"><MoreHorizontal size={14} color="currentColor" strokeWidth={1.8} trigger="none" /></span>
           </button>
         )}
       </nav>

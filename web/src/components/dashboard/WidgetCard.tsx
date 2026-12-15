@@ -5,6 +5,7 @@ import ChartWidget from './widgets/ChartWidget';
 import MetricCard from './widgets/MetricCard';
 import TableWidget from './widgets/TableWidget';
 import type { DashboardWidget } from '@/hooks/useDashboard';
+import { Icon } from '@/components/ui/Icon';
 
 interface WidgetCardProps {
   widget: DashboardWidget;
@@ -53,11 +54,11 @@ export default function WidgetCard({ widget, editing, theme = 'light', readonly 
 
   const errorBox = (compact: boolean) => (
     <div className={`flex flex-col items-center justify-center h-full gap-1 ${compact ? 'p-3' : 'p-4'}`}>
-      <div className="text-red-400 text-lg">⚠</div>
+      <div className="text-red-400 flex justify-center"><Icon name="triangle-alert" size={18} /></div>
       <div className="text-[11px] text-red-400 text-center leading-snug line-clamp-3" title={fetchError || ''}>
         数据加载失败{fetchError ? `：${fetchError}` : ''}
       </div>
-      <div className="text-[10px] text-[var(--jz-faint)]">点击 ✎ 检查数据源，或 ⟳ 重试</div>
+      <div className="text-[10px] text-[var(--jz-faint)] inline-flex items-center gap-1">点击 <Icon name="pencil" size={10} /> 检查数据源，或 <Icon name="rotate-cw" size={10} /> 重试</div>
     </div>
   );
 
@@ -73,14 +74,14 @@ export default function WidgetCard({ widget, editing, theme = 'light', readonly 
           <span className="text-[10px] text-[var(--jz-faint)] flex-1 truncate">{cachedAtStr}</span>
           <button onClick={handleRefresh} disabled={refreshing}
             className="text-[var(--jz-faint)] hover:text-[var(--jz-fg)] text-xs px-0.5 disabled:opacity-50" title="刷新数据">
-            {refreshing ? '...' : '⟳'}
+            {refreshing ? '...' : <Icon name="rotate-cw" size={13} />}
           </button>
           {!readonly && (<>
-            <button onClick={onEdit} className="text-[var(--jz-faint)] hover:text-[var(--jz-accent)] text-xs px-0.5" title="编辑">✎</button>
-            <button onClick={onChat} className="text-[var(--jz-faint)] hover:text-[var(--jz-accent)] text-xs px-0.5" title="对话编辑">💬</button>
+            <button onClick={onEdit} className="text-[var(--jz-faint)] hover:text-[var(--jz-accent)] text-xs px-0.5" title="编辑"><Icon name="pencil" size={13} /></button>
+            <button onClick={onChat} className="text-[var(--jz-faint)] hover:text-[var(--jz-accent)] text-xs px-0.5" title="对话编辑"><Icon name="messages-square" size={13} /></button>
           </>)}
           {editing && (
-            <button onClick={onDelete} className="text-[var(--jz-faint)] hover:text-red-500 text-xs px-0.5" title="删除">✕</button>
+            <button onClick={onDelete} className="text-[var(--jz-faint)] hover:text-red-500 text-xs px-0.5" title="删除"><Icon name="x" size={13} /></button>
           )}
         </div>
         {/* Metric content — full height, no title bar */}
@@ -111,14 +112,14 @@ export default function WidgetCard({ widget, editing, theme = 'light', readonly 
           <button onClick={handleRefresh} disabled={refreshing}
             className="text-[var(--jz-faint)] hover:text-[var(--jz-fg)] text-xs px-0.5 disabled:opacity-50"
             title="刷新数据">
-            {refreshing ? '...' : '⟳'}
+            {refreshing ? '...' : <Icon name="rotate-cw" size={13} />}
           </button>
           {!readonly && (<>
-            <button onClick={onEdit} className="text-[var(--jz-faint)] hover:text-[var(--jz-accent)] text-xs px-0.5" title="编辑">✎</button>
-            <button onClick={onChat} className="text-[var(--jz-faint)] hover:text-[var(--jz-accent)] text-xs px-0.5" title="对话编辑">💬</button>
+            <button onClick={onEdit} className="text-[var(--jz-faint)] hover:text-[var(--jz-accent)] text-xs px-0.5" title="编辑"><Icon name="pencil" size={13} /></button>
+            <button onClick={onChat} className="text-[var(--jz-faint)] hover:text-[var(--jz-accent)] text-xs px-0.5" title="对话编辑"><Icon name="messages-square" size={13} /></button>
           </>)}
           {editing && (
-            <button onClick={onDelete} className="text-[var(--jz-faint)] hover:text-red-500 text-xs px-0.5" title="删除">✕</button>
+            <button onClick={onDelete} className="text-[var(--jz-faint)] hover:text-red-500 text-xs px-0.5" title="删除"><Icon name="x" size={13} /></button>
           )}
         </div>
       </div>

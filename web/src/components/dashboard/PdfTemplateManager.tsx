@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { getMainUrl } from '@/lib/env';
 import { confirmDialog } from '@/components/AppDialog';
+import { Icon } from '@/components/ui/Icon';
 import PdfTemplateEditor from './PdfTemplateEditor';
 
 const MAIN_URL = getMainUrl();
@@ -165,7 +166,13 @@ function TemplateCard({ template, onEdit, onDuplicate, onDelete }: {
   return (
     <div className="bg-white rounded-lg border border-gray-200 p-4 hover:shadow-sm transition-shadow">
       <div className="flex items-start gap-2 mb-2">
-        <span className="text-2xl">{template.icon}</span>
+        {(template.icon?.startsWith('kubai:') || template.icon?.startsWith('lib:')) ? (
+          <span className="w-8 h-8 rounded-lg border border-gray-100 bg-gray-50 flex items-center justify-center shrink-0">
+            <Icon name={template.icon.startsWith('kubai:') ? template.icon.slice(6) : template.icon} size={20} />
+          </span>
+        ) : (
+          <span className="text-2xl">{template.icon}</span>
+        )}
         <div className="flex-1 min-w-0">
           <div className="text-sm font-medium text-gray-800 truncate">{template.name}</div>
           <div className="text-xs text-gray-400 mt-0.5 line-clamp-2">{template.description}</div>

@@ -5,6 +5,7 @@ import { useI18n } from '@/i18n';
 
 import { getMainUrl } from '@/lib/env';
 import { confirmDialog } from '@/components/AppDialog';
+import { Tabs } from '@/components/ui/Tabs';
 const MAIN_URL = getMainUrl();
 
 interface Role { id: string; name: string; description: string; permissions: string[]; isSystem: boolean }
@@ -125,11 +126,16 @@ export default function UserManagePanel({ embedded }: { embedded?: boolean }) {
     <div className={embedded ? 'overflow-y-auto h-full' : 'p-6 overflow-y-auto h-full'}>
       {msg && <div className="mb-4 text-sm px-3 py-2 bg-gray-50 rounded-lg">{msg}</div>}
 
-      <div className="flex border-b border-gray-200 mb-6">
-        <button onClick={() => setTab('users')} className={`px-4 py-2 text-xs font-medium border-b-2 transition-colors ${tab === 'users' ? 'border-indigo-500 text-indigo-600' : 'border-transparent text-gray-400 hover:text-gray-600'}`}>{t('users.accountTab')}</button>
-        <button onClick={() => setTab('org')} className={`px-4 py-2 text-xs font-medium border-b-2 transition-colors ${tab === 'org' ? 'border-indigo-500 text-indigo-600' : 'border-transparent text-gray-400 hover:text-gray-600'}`}>组织结构</button>
-        <button onClick={() => setTab('roles')} className={`px-4 py-2 text-xs font-medium border-b-2 transition-colors ${tab === 'roles' ? 'border-indigo-500 text-indigo-600' : 'border-transparent text-gray-400 hover:text-gray-600'}`}>{t('users.roleTab')}</button>
-      </div>
+      <Tabs
+        className="mb-6"
+        items={[
+          { key: 'users', label: t('users.accountTab') },
+          { key: 'org', label: '组织结构' },
+          { key: 'roles', label: t('users.roleTab') },
+        ]}
+        value={tab}
+        onChange={(k) => setTab(k as 'users' | 'org' | 'roles')}
+      />
 
       {/* ===== Users Tab ===== */}
       {tab === 'users' && (

@@ -23,7 +23,7 @@ export const ALL_PERMISSIONS = [
   'cw:view', 'cw:manage', 'cw:build',
   'dash:view', 'dash:view_all',
   // 设置面板分签权限（搭配 nav:settings 入口使用）
-  'cfg:users', 'cfg:model', 'cfg:tools', 'cfg:timer', 'cfg:analytics', 'cfg:oem', 'cfg:appPerms', 'cfg:general',
+  'cfg:users', 'cfg:model', 'cfg:tools', 'cfg:timer', 'cfg:analytics', 'cfg:oem', 'cfg:appPerms', 'cfg:general', 'cfg:appearance',
   // 一级菜单导航权限（可单独授予/收回；存量角色由迁移 051 补齐原可见项，行为不变）
   'nav:skills', 'nav:connectors', 'nav:agents', 'nav:apps', 'nav:dashboard', 'nav:settings',
   'sys:admin',
@@ -38,7 +38,7 @@ export const ALL_PERMISSIONS = [
 export const EDITABLE_PERMISSIONS = [
   'cw:view', 'cw:manage', 'cw:build',
   'nav:dashboard', 'nav:connectors', 'nav:skills', 'nav:agents', 'nav:apps', 'nav:settings',
-  'cfg:users', 'cfg:model', 'cfg:tools', 'cfg:timer', 'cfg:analytics', 'cfg:oem', 'cfg:appPerms', 'cfg:general',
+  'cfg:users', 'cfg:model', 'cfg:tools', 'cfg:timer', 'cfg:analytics', 'cfg:oem', 'cfg:appPerms', 'cfg:general', 'cfg:appearance',
 ] as const;
 
 /** 所有角色的必需权限：不作为授权项展示，创建/更新角色时自动附带，保证基础功能可用 */
@@ -179,7 +179,7 @@ export class UserService implements OnModuleInit {
       'nav:dashboard': '查看数据仪表入口', 'nav:connectors': '查看连接入口', 'nav:skills': '查看技能入口',
       'nav:agents': '查看智能体入口', 'nav:apps': '查看应用入口', 'nav:settings': '进入设置面板',
       'cfg:users': '用户与组织', 'cfg:model': '模型', 'cfg:tools': '工具管理', 'cfg:timer': '定时任务',
-      'cfg:analytics': '运营分析', 'cfg:oem': '三方扩展', 'cfg:appPerms': '应用权限', 'cfg:general': '系统通用',
+      'cfg:analytics': '运营分析', 'cfg:oem': '三方扩展', 'cfg:appPerms': '应用权限', 'cfg:general': '系统通用', 'cfg:appearance': '系统外观',
     };
     return EDITABLE_PERMISSIONS.map(p => ({ id: p, module: p.split(':')[0], action: p.split(':')[1], label: labels[p] || p }));
   }

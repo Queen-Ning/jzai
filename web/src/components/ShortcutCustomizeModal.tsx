@@ -4,6 +4,20 @@ import { useState } from 'react';
 import { useI18n } from '@/i18n';
 import type { Shortcut } from '@/hooks/useShortcuts';
 import type { SidebarPanel } from '@/hooks/useSidebar';
+import IconPicker from '@/components/IconPicker';
+import { kubaiIconFor, KubaiPanelIcon } from '@/components/kubaiIcons';
+
+/** 快捷方式图标渲染：统一支持 img: / kubai: / lib: / 历史 emoji */
+function ShortcutIcon({ icon, size = 16 }: { icon?: string; size?: number }) {
+  const raw = (icon || '').trim();
+  if (raw.startsWith('img:')) {
+    return <img src={raw.slice(4)} alt="" width={size} height={size} className="inline rounded-sm object-cover" />;
+  }
+  if (kubaiIconFor(raw)) {
+    return <KubaiPanelIcon icon={raw} size={size} color="currentColor" motion={false} className="inline-flex" />;
+  }
+  return <span style={{ fontSize: size }} className="leading-none">{raw}</span>;
+}
 
 interface Props {
   shortcuts: Shortcut[];
@@ -20,8 +34,9 @@ export default function ShortcutCustomizeModal({ shortcuts, panels, onSave, onRe
   );
   const [addType, setAddType] = useState<'panel' | 'url' | null>(null);
   const [newName, setNewName] = useState('');
-  const [newIcon, setNewIcon] = useState('🔗');
+  const [newIcon, setNewIcon] = useState('kubai:link-2');
   const [newTarget, setNewTarget] = useState('');
+  const [showIconPicker, setShowIconPicker] = useState(false);
 
   const remove = (id: string) => setItems(prev => prev.filter(s => s.id !== id));
 
@@ -43,8 +58,8 @@ export default function ShortcutCustomizeModal({ shortcuts, panels, onSave, onRe
   const addUrl = () => {
     if (!newName || !newTarget) return;
     const id = `url_${Date.now()}`;
-    setItems(prev => [...prev, { id, name: newName, icon: newIcon, type: 'url', target: newTarget, sortOrder: prev.length }]);
-    setNewName(''); setNewIcon('🔗'); setNewTarget('');
+    setItems(prev => [...prev, { id, name: newName, icon: newIcon || 'kubai:link-2', type: 'url', target: newTarget, sortOrder: prev.length }]);
+    setNewName(''); setNewIcon('kubai:link-2'); setNewTarget('');
     setAddType(null);
   };
 
@@ -65,7 +80,7 @@ export default function ShortcutCustomizeModal({ shortcuts, panels, onSave, onRe
         <div className="flex-1 overflow-y-auto p-4 space-y-1">
           {items.map((s, idx) => (
             <div key={s.id} className="flex items-center gap-2 px-2 py-2 rounded-lg border border-gray-100 bg-gray-50/50">
-              <span className="text-lg w-7 text-center shrink-0">{s.icon?.startsWith('img:') ? <img src={s.icon.slice(4)} alt="" width={24} height={24} className="inline rounded-sm object-cover" /> : s.icon}</span>
+              <span className="w-7 flex items-center justify-center shrink-0 text-gray-600"><ShortcutIcon icon={s.icon} size={20} /></span>
               <div className="flex-1 min-w-0">
                 <div className="text-sm truncate">{s.name}</div>
                 <div className="text-[10px] text-gray-400 truncate">
@@ -104,7 +119,7 @@ export default function ShortcutCustomizeModal({ shortcuts, panels, onSave, onRe
                 {availablePanels.map(p => (
                   <button key={p.id} onClick={() => addPanel(p.id)}
                     className="flex items-center gap-1 px-2 py-1 text-xs border border-gray-200 rounded hover:bg-indigo-50 hover:border-indigo-300">
-                    <span>{p.icon?.startsWith('img:') ? <img src={p.icon.slice(4)} alt="" width={16} height={16} className="inline rounded-sm object-cover" /> : p.icon}</span> {p.name}
+                    <span className="inline-flex items-center"><ShortcutIcon icon={p.icon} size={16} /></span> {p.name}
                   </button>
                 ))}
               </div>
@@ -113,10 +128,20 @@ export default function ShortcutCustomizeModal({ shortcuts, panels, onSave, onRe
           ) : (
             <div className="border border-gray-200 rounded-lg p-3 space-y-2">
               <div className="text-xs text-gray-500">{t('shortcut.addExternal')}</div>
-              <div className="flex gap-2">
-                <input value={newIcon} onChange={e => setNewIcon(e.target.value)} className="w-10 text-center border border-gray-200 rounded px-1 py-1 text-sm" placeholder="🔗" />
+              <div className="flex gap-2 items-center">
+                <button type="button" onClick={() => setShowIconPicker(true)} title="更换图标"
+                  className="w-9 h-9 shrink-0 rounded border border-gray-200 flex items-center justify-center hover:border-indigo-400 text-gray-600">
+                  <ShortcutIcon icon={newIcon} size={18} />
+                </button>
                 <input value={newName} onChange={e => setNewName(e.target.value)} className="flex-1 border border-gray-200 rounded px-2 py-1 text-sm" placeholder={t('common.name')} />
               </div>
+              {showIconPicker && (
+                <IconPicker
+                  value={newIcon}
+                  onPick={(v) => { setNewIcon(v); setShowIconPicker(false); }}
+                  onClose={() => setShowIconPicker(false)}
+                />
+              )}
               <input value={newTarget} onChange={e => setNewTarget(e.target.value)} className="w-full border border-gray-200 rounded px-2 py-1 text-sm" placeholder={t('shortcut.urlPlaceholder')} />
               <div className="flex gap-2">
                 <button onClick={() => setAddType(null)} className="text-xs text-gray-400 hover:text-gray-600">{t('common.cancel')}</button>

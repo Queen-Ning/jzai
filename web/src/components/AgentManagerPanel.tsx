@@ -2,9 +2,12 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { useI18n } from '@/i18n';
+import { useEffectiveAppearance } from '@/hooks/useEffectiveAppearance';
 import { useMessageDisplay } from '@/hooks/useMessageDisplay';
 import { useAuth } from '@/hooks/useAuth';
 import ScopeBadge from '@/components/authz/ScopeBadge';
+import { AgentIcon } from '@/components/AgentIcon';
+import IconPicker from '@/components/IconPicker';
 import GrantEditor from '@/components/authz/GrantEditor';
 import dynamic from 'next/dynamic';
 
@@ -12,6 +15,31 @@ const MonacoEditor = dynamic(() => import('@monaco-editor/react'), { ssr: false 
 
 import { getMainUrl } from '@/lib/env';
 const MAIN_URL = getMainUrl();
+
+/**
+ * 旧数据里的 emoji 仍由 AgentIcon 兼容渲染；编辑旧智能体时用 LEGACY_AGENT_EMOJI 映射回内置图标高亮
+ * （映射目标都在全站统一的 PICKER_ICONS 内置 40 个里）。
+ */
+const LEGACY_AGENT_EMOJI: Record<string, string> = {
+  '🔗': 'link-2', '🔌': 'link-2', '⛓': 'link-2',
+  '📊': 'chart-line', '📈': 'chart-line', '📉': 'chart-line',
+  '⚡': 'zap',
+  '📖': 'book-open', '📕': 'book-open', '📗': 'book-open', '📘': 'book-open',
+  '📚': 'library',
+  '💬': 'messages-square', '🗨': 'messages-square', '🗨️': 'messages-square',
+  '💰': 'coins', '💵': 'coins', '🪙': 'coins',
+  '🧙': 'wand', '🪄': 'wand',
+  '🔮': 'sparkles', '✨': 'sparkles',
+  '🤖': 'bot', '🧠': 'brain', '🧮': 'calculator',
+  '🔧': 'wrench', '⚙': 'wrench', '🛠': 'wrench', '🛠️': 'wrench',
+};
+
+function agentPickerValue(icon?: string): string {
+  const raw = (icon || '').trim();
+  if (raw.startsWith('kubai:') || raw.startsWith('lib:')) return raw;
+  const preset = LEGACY_AGENT_EMOJI[raw];
+  return preset ? `kubai:${preset}` : '';
+}
 
 function authHeaders(): Record<string, string> {
   const token = typeof window !== 'undefined' ? localStorage.getItem('jz_token') : null;
@@ -55,6 +83,7 @@ interface AgentDef {
 }
 
 export default function AgentManagerPanel() {
+  const isDark = useEffectiveAppearance() === 'dark';
   const { t } = useI18n();
   const { user } = useAuth();
   const isAdmin = typeof user?.role === 'object' && !!user?.role?.permissions?.includes('sys:admin');
@@ -64,6 +93,8 @@ export default function AgentManagerPanel() {
   const [availableTools, setAvailableTools] = useState<ToolCatalogItem[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
   const [form, setForm] = useState<AgentDef | null>(null);
+  const [showIconPicker, setShowIconPicker] = useState(false);
+
   const [isNew, setIsNew] = useState(false);
   const [tab, setTab] = useState<'config' | 'tools' | 'soul'>('config');
   const [msg, setMsg] = useState('');
@@ -97,6 +128,7 @@ export default function AgentManagerPanel() {
     setForm(data);
     setIsNew(false);
     setTab('config');
+    setShowIconPicker(false);
   };
 
   const startNew = () => {
@@ -107,6 +139,7 @@ export default function AgentManagerPanel() {
       modelLevel: 'default', builtin: false, soul: '', tools: [], defaultPanel: '',
     });
     setTab('config');
+    setShowIconPicker(false);
   };
 
   const handleSave = async () => {
@@ -159,7 +192,7 @@ export default function AgentManagerPanel() {
             <button key={a.id} onClick={() => selectAgent(a.id)}
               className={`w-full text-left px-3 py-3 border-b border-gray-100 hover:bg-gray-50 ${selected === a.id ? 'bg-indigo-50 border-l-2 border-l-indigo-500' : ''}`}>
               <div className="flex items-center gap-2">
-                <span className="text-lg">{a.icon}</span>
+                <span className="w-6 h-6 flex items-center justify-center text-gray-500 shrink-0"><AgentIcon agent={a} size={20} /></span>
                 <div className="min-w-0">
                   <div className="flex items-center gap-1">
                     <span className="text-sm font-medium text-gray-800 truncate">{a.name}</span>
@@ -200,7 +233,7 @@ export default function AgentManagerPanel() {
           <>
             {/* Header */}
             <div className="flex items-center gap-3 px-5 py-3 border-b border-gray-200 shrink-0">
-              <span className="text-lg">{form.icon}</span>
+              <span className="w-6 h-6 flex items-center justify-center text-gray-500 shrink-0"><AgentIcon agent={form} size={20} /></span>
               <h3 className="text-base font-semibold">{form.name || t('agents.newAgent')}</h3>
               {form.builtin && <span className="text-[10px] px-1.5 py-0.5 rounded bg-gray-100 text-gray-400">{t('common.builtin')}</span>}
               <div className="flex-1" />
@@ -245,8 +278,34 @@ export default function AgentManagerPanel() {
                     </div>
                     <div>
                       <label className="block text-xs text-gray-500 mb-1">{t('agents.icon')}</label>
-                      <input value={form.icon} onChange={e => setForm({ ...form, icon: e.target.value })}
-                        disabled={!canEditForm} className="w-full border border-gray-200 rounded px-2 py-1.5 text-sm disabled:bg-gray-50" />
+                      <div className="flex items-center gap-2">
+                        {/* 当前图标预览；可编辑时点击预览或「更换图标」打开统一图标选择弹窗 */}
+                        <button
+                          type="button"
+                          disabled={!canEditForm}
+                          onClick={() => setShowIconPicker(true)}
+                          title={canEditForm ? '更换图标' : t('agents.icon')}
+                          className="w-8 h-8 shrink-0 flex items-center justify-center border border-gray-200 rounded text-gray-600 hover:border-indigo-400 disabled:cursor-default disabled:hover:border-gray-200"
+                        >
+                          <AgentIcon agent={form} size={20} />
+                        </button>
+                        {canEditForm && (
+                          <button
+                            type="button"
+                            onClick={() => setShowIconPicker(true)}
+                            className="text-xs px-2.5 py-1.5 border border-gray-200 rounded text-gray-600 hover:text-indigo-600 hover:border-indigo-500 whitespace-nowrap"
+                          >
+                            更换图标
+                          </button>
+                        )}
+                      </div>
+                      {showIconPicker && (
+                        <IconPicker
+                          value={agentPickerValue(form.icon)}
+                          onPick={(v) => { setForm((f) => (f ? { ...f, icon: v } : f)); setShowIconPicker(false); }}
+                          onClose={() => setShowIconPicker(false)}
+                        />
+                      )}
                     </div>
                   </div>
                   <div>
@@ -331,7 +390,7 @@ disabled={!canEditForm} className="w-full border border-gray-200 rounded px-2 py
                   <MonacoEditor
                     height="100%"
                     language="markdown"
-                    theme="vs-light"
+                    theme={isDark ? 'vs-dark' : 'vs-light'}
                     value={form.soul}
                     onChange={val => setForm({ ...form, soul: val || '' })}
                     options={{

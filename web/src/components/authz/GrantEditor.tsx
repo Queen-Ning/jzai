@@ -26,17 +26,20 @@ export interface AuthzGrantRow {
 }
 
 interface Props {
-  resourceType: 'agent' | 'skill' | 'connector' | 'tool';
+  /** 后端 RESOURCE_TYPES 支持 agent/skill/connector/tool/panel/app，此处与之对齐 */
+  resourceType: 'agent' | 'skill' | 'connector' | 'tool' | 'panel' | 'app';
   resourceId: string;
   /** per-tool 授权模式：可选子项列表（如连接的工具名）；缺省仅整资源授权 */
   subIdOptions?: string[];
+  /** 新增授权行时默认带上的子项（如从某个权限项点进来，就该默认授这一项） */
+  defaultSubId?: string;
   onClose: () => void;
   onSaved?: () => void;
   /** 嵌入模式：不渲染全屏遮罩弹窗，直接内联渲染（用于详情页签） */
   inline?: boolean;
 }
 
-export default function GrantEditor({ resourceType, resourceId, subIdOptions, onClose, onSaved, inline }: Props) {
+export default function GrantEditor({ resourceType, resourceId, subIdOptions, defaultSubId, onClose, onSaved, inline }: Props) {
   const [meta, setMeta] = useState<any>(null);
   const [rows, setRows] = useState<AuthzGrantRow[]>([]);
   const [shareIds, setShareIds] = useState<string[]>([]);
@@ -105,12 +108,15 @@ export default function GrantEditor({ resourceType, resourceId, subIdOptions, on
 
   const card = (
       <div
-        className="bg-white rounded-lg shadow-xl w-[520px] max-w-full max-h-[80vh] flex flex-col"
+        className={inline
+          ? 'bg-white border border-gray-200 rounded-lg w-full flex flex-col'
+          : 'bg-white rounded-lg shadow-xl w-[520px] max-w-full max-h-[80vh] flex flex-col'}
         onClick={e => e.stopPropagation()}
       >
         <div className="px-4 py-3 border-b border-gray-200 flex items-center justify-between">
           <span className="text-sm font-medium">
-            {isShare ? '分享资源' : '资源授权'} <span className="text-gray-400 font-normal">{resourceId}</span>
+            {isShare ? '分享资源' : inline ? '授权设置' : '资源授权'}
+            {!inline && <span className="text-gray-400 font-normal"> {resourceId}</span>}
           </span>
           <button onClick={onClose} className="text-gray-400 hover:text-gray-600 text-lg leading-none">×</button>
         </div>
@@ -191,7 +197,7 @@ export default function GrantEditor({ resourceType, resourceId, subIdOptions, on
                 </div>
               ))}
               <button
-                onClick={() => setRows(prev => [...prev, { subId: '', targetType: 'user', targetId: '', level: 'user' }])}
+                onClick={() => setRows(prev => [...prev, { subId: defaultSubId ?? '', targetType: 'user', targetId: '', level: 'user' }])}
                 className="text-xs px-2 py-1 border border-dashed border-gray-300 rounded text-gray-500 hover:border-indigo-300 hover:text-indigo-500"
               >
                 + 添加授权
@@ -217,11 +223,7 @@ export default function GrantEditor({ resourceType, resourceId, subIdOptions, on
   );
 
   if (inline) {
-    return (
-      <div className="inline-block align-top">
-        {card}
-      </div>
-    );
+    return <div className="w-full">{card}</div>;
   }
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30" onClick={onClose}>
