@@ -25,7 +25,6 @@ coworker-app (Electron)  →  web (Next.js)  →  main (NestJS + PostgreSQL + Re
 | --------------- | ------------------------------------------- | -------------------------------------------- |
 | `main/`         | 平台后端（API / 智能体运行时 / 扩展包框架） | NestJS 11 · Node 22 · PostgreSQL · socket.io |
 | `web/`          | 主台前端                                    | Next.js 16 · React 19 · Tailwind CSS 4       |
-| `llm_wiki/`     | 企业心智知识库服务                          | FastAPI · SQLite/PostgreSQL · 向量检索       |
 | `coworker-app/` | AI 员工桌面端                               | Electron · electron-builder                  |
 
 ## 快速开始（开发环境）
@@ -38,15 +37,11 @@ cd main && npm install
 cp .env.example .env   # 配置 DATABASE_URL 等
 npm run start:dev
 
-# 2. 知识库服务（端口 8000）
-cd llm_wiki && pip install -r requirements.txt
-uvicorn api.main:app --reload --port 8000
-
-# 3. 前端（端口 3000）
+# 2. 前端（端口 3000）
 cd web && npm install
 npm run dev
 
-# 4. CoWorker 桌面端（可选）
+# 3. CoWorker 桌面端（可选）
 cd coworker-app && npm install && npm start
 ```
 
