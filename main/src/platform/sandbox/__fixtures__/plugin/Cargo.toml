@@ -1,0 +1,22 @@
+[package]
+name = "jz-sandbox-fixture"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+# 测试插件（T-P-23）：由 ../build-fixtures.mjs 构建为 bridged.wasm 与 pure.wasm 两个组件
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+wit-bindgen = { version = "=0.63.0", default-features = false, features = ["macros", "realloc"] }
+
+[features]
+pure = []
+
+[profile.release]
+opt-level = "s"
+lto = true
+strip = true
+panic = "abort"
+codegen-units = 1

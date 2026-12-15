@@ -6,6 +6,7 @@ import { AppPoolService } from '../services/app-pool.service';
 import { AppLogService } from '../services/app-log.service';
 import type { AppPlatformFacade } from '../services/app-platform.service';
 import { VALID_LICENSE } from './process/protocol';
+import { userAppDir } from './user-app-dir';
 import type { AppLicenseSnapshot } from './process/protocol';
 import type { AppInboxClient } from '../../inbox/inbox.types';
 import type { AppConnectionClient } from '../../../agent/tool-bridge/tool-provider.interface';
@@ -173,6 +174,8 @@ export class AppContext {
       const ws = this.requireWorkspace();
       return path.join(ws.getRoot(), 'app-store', this.deps.shortName ?? this.appId);
     },
+    /** 用户的应用目录 {workspace}/{userId}/apps/{shortName}（只对首方应用；企业套件 49 T-F-01）；不建目录 */
+    getUserAppDir: (userId: string): string => userAppDir(this.requireWorkspace().getRoot(), this.appId, this.deps.shortName ?? this.appId, userId),
     readFile: async (p: string): Promise<Buffer> => {
       return fs.promises.readFile(this.resolveInAppDir(p));
     },

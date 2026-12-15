@@ -16,6 +16,7 @@ import ConfigGuideBanner from '@/components/ConfigGuideBanner';
 import SkillsManagePanel from '@/components/SkillsManagePanel';
 import ConnectorsPanel from '@/components/ConnectorsPanel';
 import AgentManagerPanel from '@/components/AgentManagerPanel';
+import AppsPanel from '@/components/AppsPanel';
 import CoWorkerPanel from '@/modules/coworker/CoWorkerPanel';
 import CustomDashboardPanel from '@/components/dashboard/CustomDashboardPanel';
 import FloatingPanel from '@/components/FloatingPanel';
@@ -911,6 +912,7 @@ export default function Home() {
                 if (sid) loadSession(sid);
               }} onActivePdfChange={setActivePdfFileId} /></div>}
               {openPanels.includes('agents') && <div className={activePanelId === 'agents' ? 'h-full' : 'hidden'}><AgentManagerPanel /></div>}
+              {openPanels.includes('apps') && <div className={activePanelId === 'apps' ? 'h-full' : 'hidden'}><AppsPanel active={activePanelId ?? undefined} onNavigate={handleNavigate} /></div>}
               {/* Third-party extension panels — keepAlive 面板随 openPanels 常驻，其余仅激活时挂载 */}
               {sidebarPanels
                 .filter(p => p.category === 'third_party' && p.sourceAppId && p.entryComponent &&

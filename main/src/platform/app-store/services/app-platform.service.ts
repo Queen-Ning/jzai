@@ -3,7 +3,6 @@ import { ModuleRef } from '@nestjs/core';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { spawn } from 'child_process';
 import { AppManifest } from '../validators/manifest.schema';
 import { AppRegistryService } from './app-registry.service';
 import { AppLogService, AppLogEntry } from './app-log.service';
@@ -839,11 +838,23 @@ export class AppPlatformService {
     return JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf-8'));
   }
 
+  /**
+   * 打包目录为 zip（升级用）。以前调用 zip 命令行，Windows 原生部署没有该命令，壳包升级（含应用改名后的升级）全部失败；
+   * 改用 archiver：跨平台，非 ASCII 文件名置 UTF-8 标志位。排除 macOS 垃圾文件，与原 zip -x 规则一致
+   */
   private zipDir(dir: string, out: string): Promise<void> {
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const archiver = require('archiver');
     return new Promise((resolve, reject) => {
-      const zip = spawn('zip', ['-qry', out, '.', '-x', '._*', '*/._*', '.DS_Store', '*/.DS_Store'], { cwd: dir });
-      zip.on('close', code => (code === 0 ? resolve() : reject(new Error(`zip exited ${code}`))));
+      const output = fs.createWriteStream(out);
+      const zip = archiver('zip', { zlib: { level: 9 } });
+      output.on('close', () => resolve());
+      output.on('error', reject);
       zip.on('error', reject);
+      zip.on('warning', reject);
+      zip.pipe(output);
+      zip.glob('**/*', { cwd: dir, dot: true, ignore: ['._*', '**/._*', '.DS_Store', '**/.DS_Store'] });
+      void zip.finalize();
     });
   }
 }

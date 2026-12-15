@@ -51,3 +51,15 @@ describe('AppContext query contract', () => {
     expect(() => context.connections).toThrow('Connection binding service not available');
   });
 });
+describe('AppContext workspace.getUserAppDir（企业套件 49 T-F-01）', () => {
+  const workspace = { getRoot: () => '/tmp/ws' } as any;
+  it('首方应用得到 {workspace}/{userId}/apps/{shortName}', () => {
+    const context = new AppContext('io.jzai.esuite', undefined, { pools: {} as any, workspace, shortName: 'jz-esuite' });
+    expect(context.workspace.getUserAppDir('u_1')).toBe(require('path').join('/tmp/ws', 'u_1', 'apps', 'jz-esuite'));
+    expect(() => context.workspace.getUserAppDir('../u')).toThrow(/Invalid userId/);
+  });
+  it('第三方应用拒绝', () => {
+    const context = new AppContext('com.test.query', undefined, { pools: {} as any, workspace, shortName: 'q' });
+    expect(() => context.workspace.getUserAppDir('u_1')).toThrow(/first-party/);
+  });
+});

@@ -1,0 +1,26 @@
+// 见智平台后端插件的宿主接口（host ABI v1，MC16 / 企业套件 T-P-23）。
+// 插件必须编译为 WebAssembly Component，只能导入本文件中的 host 接口；pure world 不能有任何 import。
+// 平台按 import 名 jianzhi:plugin/host@1.0.x 与下列函数签名逐一核对，未知 import、未知函数或签名不符都在 prepare 阶段拒绝。
+package jianzhi:plugin@1.0.0;
+
+/// 宿主能力。input、request 与返回值都是 JSON 文本；err 为 JSON {"code","message"}。
+interface host {
+  /// 调用宿主在本次调用中开放的能力（企业套件按能力批准与用户权限再判定）
+  call: func(capability: string, input: string) -> result<string, string>;
+  /// 受控 HTTP：只能选择连接与连接中登记的操作，不能给出 URL；密钥由平台注入，插件看不到
+  http: func(connection: string, operation: string, request: string) -> result<string, string>;
+  /// 写插件日志；level 0 debug、1 info、2 warn、3 error。平台截断并过滤疑似密钥
+  log: func(level: u8, message: string);
+}
+
+/// 事务外插件：可以经能力桥调用宿主，每次桥调用独立提交
+world bridged {
+  import host;
+  /// entry 为插件内的入口名；input 与返回值为 JSON 文本；err 为 JSON {"code","message"}
+  export run: func(entry: string, input: string) -> result<string, string>;
+}
+
+/// 事务内插件：没有任何 import，只对宿主给出的快照做纯计算
+world pure {
+  export run: func(entry: string, input: string) -> result<string, string>;
+}

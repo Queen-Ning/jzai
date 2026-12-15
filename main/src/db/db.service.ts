@@ -27,6 +27,14 @@ export class DbService implements OnModuleInit, OnModuleDestroy {
     // Just verify connection.
     await this.pool.query('SELECT 1');
     this.logger.log('PostgreSQL connected');
+    // 库的编码不是 UTF8 时中文会被拒绝或存成乱码（Windows 上的 PostgreSQL 不指定 ENCODING 建库时可能是 SQL_ASCII）
+    try {
+      const { rows } = await this.pool.query('SHOW server_encoding');
+      const enc = String(rows[0]?.server_encoding ?? '');
+      if (enc && enc.toUpperCase() !== 'UTF8') {
+        this.logger.error(`数据库编码为 ${enc}，不是 UTF8：中文内容会乱码或写入失败。请用 CREATE DATABASE ... ENCODING 'UTF8' TEMPLATE template0 新建数据库并迁移数据`);
+      }
+    } catch { /* 只是检查，失败不影响启动 */ }
   }
 
   async onModuleDestroy() {

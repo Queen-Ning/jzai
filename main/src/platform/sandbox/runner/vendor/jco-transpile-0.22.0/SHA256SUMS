@@ -1,0 +1,4 @@
+a927ac6e3a036e00b67b206d1af1d03cd2b866354e65bc30d148e6ef6f7fccc0  js-component-bindgen-component.mjs
+803fd21a4e3afa7925c29cfcc7b7d9252536753a979a702dbe27bbc673bf89e7  js-component-bindgen-component.core.wasm
+582798f3e640e161fbcb20587c76f33921bded5afaed1eb968abefd75a575ae6  js-component-bindgen-component.core2.wasm
+8e4109b20d580b48ae2a678cef5494c10ff0a6b1cc6e330cc9132a9908a6e0d5  wasi-stub.mjs
