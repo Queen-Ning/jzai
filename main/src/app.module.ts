@@ -20,6 +20,7 @@ import { PanelModule } from './platform/panel/panel.module';
 import { OemModule } from './platform/oem/oem.module';
 import { EmailModule } from './platform/email/email.module';
 import { AppStoreModule } from './platform/app-store/app-store.module';
+import { IconLibraryModule } from './platform/icon-library/icon-library.module';
 import { AuthzModule } from './platform/authz/authz.module';
 import { SchedulerModule } from './platform/scheduler/scheduler.module';
 import { SystemModule } from './platform/system/system.module';
@@ -57,6 +58,7 @@ import { AppBootstrapService } from './app-bootstrap.service';
     AppConfigModule, CacheModule, WorkspaceModule, DbModule, AuthzModule, SchedulerModule,
     UserModule, AuthModule, ModelRouterModule, AnalyticsModule,
     EditionModule, SetupModule, UpdateModule, PanelModule, OemModule, EmailModule, AppStoreModule,
+    IconLibraryModule,
     SystemModule, InboxModule, SandboxModule,
     // Agent engine
     AgentModule, MessageDisplayModule,

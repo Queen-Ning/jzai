@@ -11,7 +11,8 @@ export interface Dashboard {
   name: string;
   description: string;
   layout: any[];
-  theme: 'light' | 'dark';
+  /** 仪表盘自己的主题；system = 跟随「外观 → 界面明暗」 */
+  theme: 'light' | 'dark' | 'system';
   isDefault: boolean;
   shared?: boolean;      // true = 他人分享给我（只读）
   ownerName?: string;
@@ -101,7 +102,7 @@ export function useDashboard(token: string | null) {
     } catch {}
   }, [token]);
 
-  const createDashboard = useCallback(async (name: string, theme: 'light' | 'dark' = 'light') => {
+  const createDashboard = useCallback(async (name: string, theme: 'light' | 'dark' | 'system' = 'light') => {
     if (!token) return;
     try {
       const resp = await fetch(`${MAIN_URL}/api/dashboards`, {
@@ -115,7 +116,7 @@ export function useDashboard(token: string | null) {
     } catch {}
   }, [token, loadDashboards, loadDashboardDetail]);
 
-  const updateDashboard = useCallback(async (id: string, updates: { name?: string; description?: string; theme?: 'light' | 'dark' }) => {
+  const updateDashboard = useCallback(async (id: string, updates: { name?: string; description?: string; theme?: 'light' | 'dark' | 'system' }) => {
     if (!token) return;
     try {
       const resp = await fetch(`${MAIN_URL}/api/dashboards/${id}`, {

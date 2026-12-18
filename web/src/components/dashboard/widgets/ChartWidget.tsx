@@ -19,22 +19,66 @@ interface ChartWidgetProps {
   theme?: 'light' | 'dark';
 }
 
-function buildOption(chartType: string, title: string, data: any, config?: any, theme: 'light' | 'dark' = 'light'): any {
+/**
+ * 图表配色令牌：全部从容器上的 CSS 变量读取（见 globals.css 的 .jz-dash）。
+ * 这样黑白主题、品牌色变化时，图表会跟着走，不会出现「画布变深、图表还是浅色」。
+ */
+export interface ChartTokens {
+  text: string;
+  muted: string;
+  line: string;
+  split: string;
+  tooltipBg: string;
+  palette: string[];
+  areaFill: string;
+}
+
+const LIGHT_TOKENS: ChartTokens = {
+  text: '#374151', muted: '#9ca3af', line: '#e5e7eb', split: '#f3f4f6',
+  tooltipBg: '#ffffff',
+  palette: ['#6366f1', '#8b5cf6', '#a78bfa', '#c4b5fd', '#e0e7ff', '#f43f5e', '#fb923c', '#facc15', '#34d399', '#38bdf8'],
+  areaFill: 'rgba(99, 102, 241, 0.12)',
+};
+
+const DARK_TOKENS: ChartTokens = {
+  text: '#e5e9f2', muted: '#8b94ab', line: '#3a4568', split: '#232c47',
+  tooltipBg: '#1b2340',
+  palette: ['#818cf8', '#22d3ee', '#34d399', '#facc15', '#fb923c', '#f472b6', '#a78bfa', '#38bdf8', '#4ade80', '#f87171'],
+  areaFill: 'rgba(129, 140, 248, 0.18)',
+};
+
+/** 从元素上读 --jz-* 变量，读不到就用对应主题的默认值 */
+function readChartTokens(el: HTMLElement, theme: 'light' | 'dark'): ChartTokens {
+  const cs = getComputedStyle(el);
+  const fallback = theme === 'dark' ? DARK_TOKENS : LIGHT_TOKENS;
+  const g = (name: string, fb: string) => cs.getPropertyValue(name).trim() || fb;
+  const palette = fallback.palette.map((fb, i) => g(`--jz-chart-${i + 1}`, fb));
+  return {
+    text: g('--jz-fg', fallback.text),
+    muted: g('--jz-muted', fallback.muted),
+    line: g('--jz-border', fallback.line),
+    split: g('--jz-border-soft', fallback.split),
+    tooltipBg: g('--jz-card', fallback.tooltipBg),
+    palette,
+    areaFill: g('--jz-chart-area', fallback.areaFill),
+  };
+}
+
+function buildOption(chartType: string, title: string, data: any, config?: any, theme: 'light' | 'dark' = 'light', tokens?: ChartTokens): any {
   const seriesNames: string[] = config?.seriesNames || [];
   const hiddenSet = new Set<string>(config?.hiddenSeries || []);
   const suffix = config?.tooltipSuffix || '';
   const stacked = config?.stacked;
 
   const isDark = theme === 'dark';
-  // 暗色 = 深底反白、内容高亮流线；亮色沿用现状
-  const textColor = isDark ? '#e5e9f2' : '#374151';
-  const mutedColor = isDark ? '#8b94ab' : '#9ca3af';
-  const lineColor = isDark ? '#3a4568' : '#e5e7eb';
-  const splitColor = isDark ? '#232c47' : '#f3f4f6';
-  const tooltipBg = isDark ? '#1b2340' : '#ffffff';
-  const defaultColors = isDark
-    ? ['#818cf8', '#22d3ee', '#34d399', '#facc15', '#fb923c', '#f472b6', '#a78bfa', '#38bdf8', '#4ade80', '#f87171']
-    : ['#6366f1', '#8b5cf6', '#a78bfa', '#c4b5fd', '#e0e7ff', '#f43f5e', '#fb923c', '#facc15', '#34d399', '#38bdf8'];
+  // 配色一律走令牌：容器上的 CSS 变量 → 读不到再用该主题的默认值
+  const tk = tokens ?? (isDark ? DARK_TOKENS : LIGHT_TOKENS);
+  const textColor = tk.text;
+  const mutedColor = tk.muted;
+  const lineColor = tk.line;
+  const splitColor = tk.split;
+  const tooltipBg = tk.tooltipBg;
+  const defaultColors = tk.palette;
 
   const axisStyle = {
     axisLine: { lineStyle: { color: lineColor } },
@@ -125,7 +169,8 @@ export default function ChartWidget({ chartType, title, data, config, className,
       chartRef.current = echarts.init(containerRef.current);
     }
 
-    const option = buildOption(chartType, title, data, config, theme);
+    const tokens = readChartTokens(containerRef.current, theme);
+    const option = buildOption(chartType, title, data, config, theme, tokens);
     chartRef.current.setOption(option, true);
 
     const observer = new ResizeObserver(() => {

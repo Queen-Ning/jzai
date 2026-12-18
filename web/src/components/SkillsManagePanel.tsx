@@ -16,6 +16,7 @@ const MonacoEditor = dynamic(() => import('@monaco-editor/react'), { ssr: false 
 const MarkdownWysiwyg = dynamic(() => import('@/components/MarkdownWysiwyg'), { ssr: false });
 
 import { getMainUrl } from '@/lib/env';
+import { Icon } from '@/components/ui/Icon';
 const MAIN_URL = getMainUrl();
 
 function authHeaders(): Record<string, string> {
@@ -194,7 +195,7 @@ export default function SkillsManagePanel({ messages = [], onOpenSession }: Skil
                 <div key={i} className="flex items-center gap-1.5">
                   <div className={`w-3.5 h-3.5 rounded-full flex items-center justify-center text-[9px] shrink-0 ${
                     step.done ? 'bg-green-100 text-green-500' : step.active ? 'bg-indigo-100 text-indigo-500 animate-pulse' : 'bg-gray-100 text-gray-300'
-                  }`}>{step.done ? '✓' : step.active ? '◉' : '○'}</div>
+                  }`}><Icon name={step.done ? 'check' : step.active ? 'circle-dot' : 'circle'} size={10} /></div>
                   <span className={`text-[11px] ${step.done ? 'text-gray-700' : step.active ? 'text-indigo-600' : 'text-gray-400'}`}>{step.label}</span>
                 </div>
               ))}
@@ -205,7 +206,7 @@ export default function SkillsManagePanel({ messages = [], onOpenSession }: Skil
         <div className="flex-1 overflow-y-auto p-3">
           {skills.length === 0 ? (
             <div className="text-center text-gray-400 py-12">
-              <div className="text-3xl mb-2">⚡</div>
+              <div className="mb-2 flex justify-center"><Icon name="zap" size={30} /></div>
               <div className="text-xs">{t('skills.empty')}</div>
             </div>
           ) : (
@@ -218,7 +219,7 @@ export default function SkillsManagePanel({ messages = [], onOpenSession }: Skil
                       : 'border-gray-200 bg-white hover:border-indigo-200'
                   }`}>
                   <div className="flex items-center gap-1.5 mb-1">
-                    {s.hasHandler && <span className="text-[9px] px-1 py-0.5 rounded bg-blue-50 text-blue-500">⚙</span>}
+                    {s.hasHandler && <span className="text-[9px] px-1 py-0.5 rounded bg-blue-50 text-blue-500"><Icon name="settings" size={9} /></span>}
                     {s.sourceApp && (
                       <span className="text-[9px] px-1 py-0.5 rounded font-medium bg-indigo-50 text-indigo-600 truncate max-w-[72px]" title={s.sourceApp.name}>
                         {s.sourceApp.name}
@@ -272,9 +273,9 @@ export default function SkillsManagePanel({ messages = [], onOpenSession }: Skil
                 <>
                   <button onClick={() => chatEdit(detail.name)}
                     className="text-xs px-3 py-1 border border-indigo-200 text-indigo-600 rounded hover:bg-indigo-50 flex items-center gap-1">
-                    <img src="/icons/对话.svg" alt="" className="w-3.5 h-3.5" /> 对话
+                    <Icon name="messages-square" size={14} /> 对话
                   </button>
-                  <button onClick={() => handleDelete(detail.name)} className="text-xs text-gray-400 hover:text-red-500">🗑️</button>
+                  <button onClick={() => handleDelete(detail.name)} className="text-xs text-gray-400 hover:text-red-500"><Icon name="trash" size={13} /></button>
                 </>
               )}
             </div>
@@ -348,7 +349,7 @@ export default function SkillsManagePanel({ messages = [], onOpenSession }: Skil
                         <>
                           <button onClick={() => { setEditingInstructions('body'); setInstructionsDraft(detail.instructions || ''); }}
                             className="text-[11px] px-2 py-0.5 text-gray-400 hover:text-indigo-600 border border-gray-200 rounded hover:border-indigo-300">
-                            ✏️ 编辑内容
+                            <span className="inline-flex items-center gap-1"><Icon name="square-pen" size={11} />编辑内容</span>
                           </button>
                           <button onClick={() => { setEditingInstructions('source'); setInstructionsDraft(detail.rawSkillMd || ''); }}
                             className="text-[11px] px-2 py-0.5 ml-1 text-gray-400 hover:text-indigo-600 border border-gray-200 rounded hover:border-indigo-300">
@@ -426,7 +427,7 @@ export default function SkillsManagePanel({ messages = [], onOpenSession }: Skil
         ) : (
           <div className="flex-1 flex items-center justify-center text-gray-400">
             <div className="text-center">
-              <div className="text-4xl mb-2">⚡</div>
+              <div className="mb-2 flex justify-center"><Icon name="zap" size={38} /></div>
               <div className="text-sm">{t('skills.selectHint')}</div>
               <div className="text-xs mt-1">{t('skills.createHint')}</div>
             </div>
@@ -436,7 +437,7 @@ export default function SkillsManagePanel({ messages = [], onOpenSession }: Skil
         {msg && (
           <div className="fixed bottom-4 right-4 bg-gray-800 text-white text-sm px-4 py-2 rounded-lg shadow-lg z-50">
             {msg}
-            <button onClick={() => setMsg('')} className="ml-3 text-gray-300 hover:text-white">✕</button>
+            <button onClick={() => setMsg('')} className="ml-3 text-gray-300 hover:text-white"><Icon name="x" size={13} /></button>
           </div>
         )}
       </div>
@@ -541,7 +542,7 @@ function FileTabPanel({ skillName, dir, files, emptyHint, onSaveFile, onDeleteFi
             <button onClick={() => selectFile(file)} className="px-1.5 py-0.5">{file}</button>
             {!readOnly && (
               <button onClick={(e) => { e.stopPropagation(); onDeleteFile(skillName, dir, file); }}
-                className="px-0.5 py-0.5 text-gray-300 hover:text-red-500 text-[9px]" title="删除">✕</button>
+                className="px-0.5 py-0.5 text-gray-300 hover:text-red-500 text-[9px]" title="删除"><Icon name="x" size={11} /></button>
             )}
           </span>
         ))}
@@ -568,7 +569,7 @@ function FileTabPanel({ skillName, dir, files, emptyHint, onSaveFile, onDeleteFi
               placeholder={createPlaceholder || '文件名'} className="text-[11px] border border-gray-200 rounded px-1.5 py-0.5 w-32 focus:outline-none focus:border-indigo-400" autoFocus />
             <button onClick={() => { if (newFileName.trim()) { onCreateFile(newFileName.trim()); setNewFileName(''); setShowCreate(false); } }}
               className="text-[10px] px-1.5 py-0.5 bg-indigo-500 text-white rounded">OK</button>
-            <button onClick={() => setShowCreate(false)} className="text-[10px] text-gray-400">✕</button>
+            <button onClick={() => setShowCreate(false)} className="text-[10px] text-gray-400"><Icon name="x" size={13} /></button>
           </div>
         )}
         {modified && !readOnly && (
@@ -584,7 +585,7 @@ function FileTabPanel({ skillName, dir, files, emptyHint, onSaveFile, onDeleteFi
         {files.length === 0 ? (
           <div className="flex items-center justify-center h-full text-gray-300">
             <div className="text-center">
-              <div className="text-2xl mb-2">📁</div>
+              <div className="mb-2 flex justify-center"><Icon name="folder" size={24} /></div>
               <div className="text-[10px] text-gray-400">{emptyHint}</div>
             </div>
           </div>
@@ -641,7 +642,8 @@ function SkillRecycleBin({ onRestore }: { onRestore: () => void }) {
     <div className="p-3 pt-6">
       <button onClick={() => { setOpen(!open); if (!open) load(); }}
         className="text-xs text-gray-400 hover:text-gray-600 flex items-center gap-1">
-        🗑️ 回收站 {open ? '▾' : '▸'}
+        <Icon name="trash" size={13} /> 回收站
+        <Icon name={open ? 'chevron-down' : 'chevron-right'} size={12} />
       </button>
       {open && (
         <div className="mt-2 border border-dashed border-gray-200 rounded-lg p-2 space-y-1">

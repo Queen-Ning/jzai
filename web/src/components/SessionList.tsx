@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { useI18n } from '@/i18n';
 
 import { getMainUrl } from '@/lib/env';
+import { Icon } from '@/components/ui/Icon';
 const MAIN_URL = getMainUrl();
 
 function authHeaders(): Record<string, string> {
@@ -86,17 +87,17 @@ export default function SessionList({ token, agentType, currentSessionId, onSele
         ? `fixed inset-0 bg-white z-40 flex flex-col transition-transform duration-200 ease-out ${
             visible ? 'translate-x-0' : '-translate-x-full pointer-events-none'
           }`
-        : `absolute left-0 top-0 bottom-[50%] w-64 bg-white border-r border-gray-200 shadow-xl z-30 flex flex-col rounded-br-lg overflow-hidden transition-all duration-200 ease-out ${
-            visible ? 'opacity-100 translate-x-0' : 'opacity-0 -translate-x-full pointer-events-none'
+        : `absolute left-0 top-0 w-72 bg-white border-r border-gray-200 shadow-xl z-30 flex flex-col rounded-br-xl overflow-hidden transition-all duration-200 ease-out ${
+            visible ? 'opacity-100 max-h-[60vh]' : 'opacity-0 max-h-0 pointer-events-none'
           }`
       }
     >
       <div className={`flex items-center gap-2 px-3 border-b border-gray-200 shrink-0 ${mobile ? 'py-3 pt-[calc(0.75rem+env(safe-area-inset-top))]' : 'py-2.5'}`}>
         <span className="text-sm font-medium flex-1">{t('session.title')}</span>
         <button onClick={onNew} className="text-indigo-600 hover:text-indigo-700 text-sm mr-3">{t('user.newChat')}</button>
-        <button onClick={onClose} className="text-gray-400 hover:text-gray-600 text-sm">✕</button>
+        <button onClick={onClose} className="text-gray-400 hover:text-gray-600 text-sm"><Icon name="x" size={14} /></button>
       </div>
-      <div className="flex-1 overflow-y-auto">
+      <div className="flex-1 min-h-0 overflow-y-auto">
         {sessions.length === 0 ? (
           <div className="p-4 text-xs text-gray-400 text-center">{t('session.empty')}</div>
         ) : sessions.map(s => (
@@ -105,7 +106,7 @@ export default function SessionList({ token, agentType, currentSessionId, onSele
             <div className="flex items-center gap-1">
               <span className="text-sm text-gray-700 truncate flex-1">{s.title || '新对话'}</span>
               <button onClick={(e) => handleDelete(s.id, e)}
-                className={`text-gray-300 hover:text-red-500 text-xs ${mobile ? 'px-2 py-1' : 'opacity-0 group-hover:opacity-100'}`}>✕</button>
+                className={`text-gray-300 hover:text-red-500 text-xs ${mobile ? 'px-2 py-1' : 'opacity-0 group-hover:opacity-100'}`}><Icon name="x" size={12} /></button>
             </div>
             <div className="text-[10px] text-gray-400 mt-0.5">{formatTime(s.updatedAt)}</div>
           </div>

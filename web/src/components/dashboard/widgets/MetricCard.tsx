@@ -1,5 +1,8 @@
 'use client';
 
+import { Icon } from '@/components/ui/Icon';
+import { resolveGlyph } from '@/lib/icon-registry';
+
 interface MetricCardProps {
   title: string;
   data: {
@@ -47,7 +50,9 @@ export default function MetricCard({ title, data, config, bindingRow }: MetricCa
   const resolvedTitle = resolve(title, row);
 
   const trendColor = trend === '↑' ? 'text-green-500' : trend === '↓' ? 'text-red-500' : 'text-[var(--jz-muted)]';
-  const iconBg = icon ? (ICON_BG[icon] || 'bg-gray-100') : '';
+  const isNamedIcon = !!icon && (icon.startsWith('kubai:') || icon.startsWith('lib:'));
+  const emojiMapped = !isNamedIcon && !!icon && !!resolveGlyph(undefined, icon);
+  const iconBg = icon ? (ICON_BG[icon] || (isNamedIcon ? 'bg-[var(--jz-accent-soft)]' : 'bg-gray-100')) : '';
 
   return (
     <div className="flex flex-col justify-between h-full px-5 py-4">
@@ -55,8 +60,14 @@ export default function MetricCard({ title, data, config, bindingRow }: MetricCa
       <div className="flex items-start justify-between">
         <span className="text-sm text-[var(--jz-muted)] leading-snug">{resolvedTitle}</span>
         {icon && (
-          <span className={`w-10 h-10 rounded-xl ${iconBg} flex items-center justify-center text-xl shrink-0 ml-2`}>
-            {icon}
+          <span className={`w-10 h-10 rounded-xl ${iconBg} flex items-center justify-center shrink-0 ml-2`}>
+            {isNamedIcon ? (
+              <Icon name={icon.startsWith('kubai:') ? icon.slice(6) : icon} size={20} color="var(--jz-accent)" />
+            ) : emojiMapped ? (
+              <Icon glyph={icon} size={20} />
+            ) : (
+              <span style={{ fontSize: 20, lineHeight: 1 }}>{icon}</span>
+            )}
           </span>
         )}
       </div>

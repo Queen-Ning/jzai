@@ -9,6 +9,8 @@ import { useUIHooks } from '@/hooks/useUIHooks';
 import type { DashboardWidget } from '@/hooks/useDashboard';
 import { getMainUrl } from '@/lib/env';
 import { confirmDialog } from '@/components/AppDialog';
+import { Icon } from '@/components/ui/Icon';
+import { resolveDashTheme } from '@/lib/dashboard-theme';
 
 const SpreadsheetPanel = dynamic(() => import('./SpreadsheetPanel'), { ssr: false });
 const PdfPanel = dynamic(() => import('./PdfPanel'), { ssr: false });
@@ -36,14 +38,20 @@ export default function CustomDashboardPanel({ token, onOpenSession, onActivePdf
     listShares, addShare, removeShare, searchUsers,
   } = useDashboard(token);
 
-  // 仪表盘级视觉主题（黑/白），存库随实例分发
-  const theme: 'light' | 'dark' = activeDashboard?.theme === 'dark' ? 'dark' : 'light';
+  // 仪表盘级视觉主题，优先级高于「外观 → 界面明暗」：
+  // 显式设黑/白就按自己来，设 system 才跟随外观。
+  const ownTheme: 'light' | 'dark' | 'system' =
+    activeDashboard?.theme === 'dark' ? 'dark'
+      : activeDashboard?.theme === 'system' ? 'system' : 'light';
+  const theme: 'light' | 'dark' = resolveDashTheme(activeDashboard?.theme ?? 'system');
   // 分享只读：非创建者仅可查看与手动刷新，全部写入口隐藏（后端同样 403）
   const readonly = !!activeDashboard?.shared;
   const toggleTheme = useCallback(async () => {
     if (!activeDashboard || readonly) return;
-    await updateDashboard(activeDashboard.id, { theme: theme === 'dark' ? 'light' : 'dark' });
-  }, [activeDashboard, theme, readonly, updateDashboard]);
+    const order: Array<'light' | 'dark' | 'system'> = ['light', 'dark', 'system'];
+    const next = order[(order.indexOf(ownTheme) + 1) % order.length];
+    await updateDashboard(activeDashboard.id, { theme: next });
+  }, [activeDashboard, ownTheme, readonly, updateDashboard]);
 
   // UI Hooks: agent → dashboard panel communication
   useUIHooks('dashboard', {
@@ -69,7 +77,7 @@ export default function CustomDashboardPanel({ token, onOpenSession, onActivePdf
   const [showNewDialog, setShowNewDialog] = useState(false);
   const [showShareDialog, setShowShareDialog] = useState(false);
   const [newName, setNewName] = useState('');
-  const [newTheme, setNewTheme] = useState<'light' | 'dark'>('light');
+  const [newTheme, setNewTheme] = useState<'light' | 'dark' | 'system'>('light');
   const [editingWidget, setEditingWidget] = useState<DashboardWidget | null | undefined>(undefined);
 
   // Auto-refresh widgets with intervals
@@ -116,12 +124,17 @@ export default function CustomDashboardPanel({ token, onOpenSession, onActivePdf
   }
 
   return (
-    <div className="jz-dash flex flex-col h-full bg-[var(--jz-bg)]">
-      {/* Tab bar — top level（主题作用域：仪表盘相关区域，工作表/PDF 面板保持原样） */}
-      <div className={`jz-dash ${theme === 'dark' ? 'jz-dark' : ''} flex border-b border-[var(--jz-border)] bg-[var(--jz-card)] shrink-0`}>
-        {([['grid', '📊 仪表盘'], ['sheets', '📋 工作表'], ['pdf', '📄 PDF文档']] as const).map(([key, label]) => (
+    <div className="jz-dash flex flex-col h-full bg-[var(--jz-bg)]" data-dash-theme={ownTheme}>
+      {/* Tab bar — top level
+          主题边界：黑白主题只染仪表盘画布（下面 grid tab 的内容区），
+          这条 tab 栏横跨「仪表盘 / 工作表 / PDF」三种内容，不能跟着深色走，
+          否则切到 PDF 时会出现「tab 栏黑、内容白」的割裂。
+          因此这里只用 jz-dash（浅色框架），不带 jz-dark。 */}
+      <div className="jz-dash flex border-b border-[var(--jz-border)] bg-[var(--jz-card)] shrink-0">
+        {([['grid', 'chart-line', '仪表盘'], ['sheets', 'clipboard-list', '工作表'], ['pdf', 'file-text', 'PDF文档']] as const).map(([key, ic, label]) => (
           <button key={key} onClick={() => setPanelTab(key)}
-            className={`px-5 py-2 text-xs font-medium border-b-2 transition-colors ${panelTab === key ? 'border-[var(--jz-accent)] text-[var(--jz-accent)]' : 'border-transparent text-[var(--jz-muted)] hover:text-[var(--jz-fg)]'}`}>
+            className={`px-5 py-2 text-xs font-medium border-b-2 transition-colors inline-flex items-center gap-1.5 ${panelTab === key ? 'border-[var(--jz-accent)] text-[var(--jz-accent)]' : 'border-transparent text-[var(--jz-muted)] hover:text-[var(--jz-fg)]'}`}>
+            <Icon name={ic} size={13} />
             {label}
           </button>
         ))}
@@ -130,33 +143,37 @@ export default function CustomDashboardPanel({ token, onOpenSession, onActivePdf
       {/* Tab content */}
       <div className="flex-1 overflow-hidden min-h-0">
         {/* Grid tab - 使用 CSS 显示/隐藏保持组件挂载状态 */}
-        <div className={panelTab === 'grid' ? `jz-dash ${theme === 'dark' ? 'jz-dark' : ''} h-full flex flex-col bg-[var(--jz-bg)]` : 'hidden'}>
+        <div data-dash-theme={ownTheme} className={panelTab === 'grid' ? `jz-dash ${theme === 'dark' ? 'jz-dark' : ''} h-full flex flex-col bg-[var(--jz-bg)]` : 'hidden'}>
           {/* Dashboard toolbar — inside grid tab */}
-          <div className="flex items-center gap-2 px-4 py-2 bg-[var(--jz-card)] border-b border-[var(--jz-border)] shrink-0">
+          {/* 工具栏固定浅色：只有下面的画布跟随黑白主题 */}
+          <div className="jz-dash flex items-center gap-2 px-4 py-2 bg-[var(--jz-card)] border-b border-[var(--jz-border)] shrink-0">
             <select value={activeDashboard?.id || ''}
               onChange={(e) => { if (e.target.value) loadDashboardDetail(e.target.value); }}
               className="text-sm border border-[var(--jz-border)] rounded-md px-2 py-1 bg-[var(--jz-card)] text-[var(--jz-fg)] min-w-[140px]">
-              {dashboards.map(d => (<option key={d.id} value={d.id}>{d.shared ? `🤝 ${d.name}（来自 ${d.ownerName || '他人'}）` : d.name}</option>))}
+              {dashboards.map(d => (<option key={d.id} value={d.id}>{d.shared ? `[共享] ${d.name}（来自 ${d.ownerName || '他人'}）` : d.name}</option>))}
               {dashboards.length === 0 && <option value="">无仪表盘</option>}
             </select>
             <button onClick={() => setShowNewDialog(true)}
               className="text-xs px-2 py-1 rounded border border-[var(--jz-border)] text-[var(--jz-muted)] hover:text-[var(--jz-accent)] hover:border-[var(--jz-accent)]">+ 新建</button>
             {activeDashboard && (
               <button onClick={() => loadDashboardDetail(activeDashboard.id)}
-                className="text-xs px-2 py-1 rounded border border-[var(--jz-border)] text-[var(--jz-muted)] hover:text-[var(--jz-accent)] hover:border-[var(--jz-accent)]" title="刷新仪表盘">⟳</button>
+                className="text-xs px-2 py-1 rounded border border-[var(--jz-border)] text-[var(--jz-muted)] hover:text-[var(--jz-accent)] hover:border-[var(--jz-accent)]" title="刷新仪表盘"><Icon name="rotate-cw" size={13} /></button>
             )}
             {activeDashboard && !readonly && (
               <button onClick={toggleTheme}
                 className="text-xs px-2 py-1 rounded border border-[var(--jz-border)] text-[var(--jz-muted)] hover:text-[var(--jz-accent)] hover:border-[var(--jz-accent)]"
-                title={theme === 'dark' ? '切换为白风格' : '切换为黑风格（大屏）'}>
-                {theme === 'dark' ? '☀️ 白' : '🌙 黑'}
+                title="点击切换：深色 / 浅色 / 自动">
+                <span className="inline-flex items-center gap-1">
+                  <Icon name={ownTheme === 'dark' ? 'moon' : ownTheme === 'system' ? 'monitor' : 'sun'} size={13} />
+                  {ownTheme === 'dark' ? '深色' : ownTheme === 'system' ? '自动' : '浅色'}
+                </span>
               </button>
             )}
             {activeDashboard && !readonly && (
               <button onClick={() => setShowShareDialog(true)}
                 className="text-xs px-2 py-1 rounded border border-[var(--jz-border)] text-[var(--jz-muted)] hover:text-[var(--jz-accent)] hover:border-[var(--jz-accent)]"
                 title="分享给其他用户（只读）">
-                🤝 分享
+                <span className="inline-flex items-center gap-1"><Icon name="share-2" size={13} />分享</span>
               </button>
             )}
             <div className="flex-1" />
@@ -189,7 +206,7 @@ export default function CustomDashboardPanel({ token, onOpenSession, onActivePdf
           ) : (
             <div className="flex items-center justify-center h-full text-[var(--jz-faint)]">
               <div className="text-center">
-                <div className="text-4xl mb-3">📊</div>
+                <div className="mb-3 flex justify-center"><Icon name="chart-line" size={40} /></div>
                 <div className="text-sm mb-2">还没有仪表盘</div>
                 <button onClick={() => setShowNewDialog(true)}
                   className="text-xs px-3 py-1.5 rounded-lg bg-[var(--jz-accent)] text-white hover:opacity-90">
@@ -274,10 +291,12 @@ export default function CustomDashboardPanel({ token, onOpenSession, onActivePdf
               autoFocus
             />
             <div className="flex gap-1.5 mb-4">
-              {([['light', '☀️ 白风格'], ['dark', '🌙 黑风格（大屏）']] as const).map(([v, l]) => (
+              {([['light', 'sun', '浅色'], ['dark', 'moon', '深色'], ['system', 'monitor', '自动']] as const).map(([v, ic, l]) => (
                 <button key={v} onClick={() => setNewTheme(v)}
                   className={`flex-1 text-xs px-2 py-1.5 rounded border ${newTheme === v ? 'border-[var(--jz-accent)] text-[var(--jz-accent)] bg-[var(--jz-accent-soft)]' : 'border-[var(--jz-border)] text-[var(--jz-muted)]'}`}>
-                  {l}
+                  <span className="inline-flex items-center justify-center gap-1.5">
+                    <Icon name={ic} size={13} />{l}
+                  </span>
                 </button>
               ))}
             </div>

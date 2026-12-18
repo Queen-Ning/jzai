@@ -109,11 +109,11 @@ export default function PdfPanel({ openFileId, onFileOpened, onSelectedChange }:
   };
 
   return (
-    <div className="flex flex-col h-full">
+    <div className="jz-dash flex flex-col h-full">
       {/* Toolbar */}
-      <div className="flex items-center gap-2 px-4 py-2 bg-white border-b border-gray-200 shrink-0">
+      <div className="flex items-center gap-2 px-4 py-2 bg-[var(--jz-card)] border-b border-[var(--jz-border)] shrink-0">
         <select value={selected} onChange={e => { if (e.target.value) openFile(e.target.value); }}
-          className="text-sm border border-gray-200 rounded px-2 py-1 bg-white min-w-[200px]">
+          className="text-sm border border-[var(--jz-border)] rounded px-2 py-1 bg-[var(--jz-card)] text-[var(--jz-fg)] min-w-[200px]">
           <option value="">选择PDF文档...</option>
           {files.map(f => (
             <option key={f.fileId} value={f.fileId}>{f.filename}</option>
@@ -166,10 +166,18 @@ export default function PdfPanel({ openFileId, onFileOpened, onSelectedChange }:
       </div>
 
       {/* Template manager — slide-in panel */}
-      {showTemplates && (
-        <div className="fixed inset-0 z-50 flex justify-end" onClick={e => { if (e.target === e.currentTarget) setShowTemplates(false); }}>
-          <div className="bg-black/20 absolute inset-0" />
-          <div className="relative w-[650px] max-w-full h-full bg-white shadow-2xl flex flex-col animate-slide-in-right">
+      {/* 常驻渲染，靠 translate 做进出场动画；条件渲染就没有退出动画了 */}
+      <div className={`fixed inset-0 z-50 flex justify-end ${showTemplates ? '' : 'pointer-events-none'}`}>
+          {/* 遮罩自己负责关闭：点它时 e.target 是遮罩本身，不会冒泡成外层容器 */}
+          <div
+            className={`bg-black/20 absolute inset-0 transition-opacity duration-300 ${showTemplates ? 'opacity-100' : 'opacity-0'}`}
+            onClick={() => setShowTemplates(false)}
+          />
+          <div
+            className={`relative w-[650px] max-w-full h-full bg-white shadow-2xl flex flex-col transition-transform duration-300 ease-out ${
+              showTemplates ? 'translate-x-0' : 'translate-x-full'
+            }`}
+          >
             <div className="flex items-center justify-between px-4 py-3 border-b border-gray-100 shrink-0">
               <h3 className="text-sm font-medium text-gray-700">模板管理</h3>
               <button onClick={() => setShowTemplates(false)} className="text-gray-400 hover:text-gray-600 text-lg leading-none">✕</button>
@@ -178,18 +186,9 @@ export default function PdfPanel({ openFileId, onFileOpened, onSelectedChange }:
               <PdfTemplateManager />
             </div>
           </div>
-        </div>
-      )}
+      </div>
 
-      <style jsx>{`
-        @keyframes slideInRight {
-          from { transform: translateX(100%); }
-          to { transform: translateX(0); }
-        }
-        .animate-slide-in-right {
-          animation: slideInRight 0.2s ease-out;
-        }
-      `}</style>
+      
     </div>
   );
 }

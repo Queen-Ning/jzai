@@ -3,6 +3,9 @@
 import { useState, useRef, useCallback, useEffect } from 'react';
 import type { DashboardWidget } from '@/hooks/useDashboard';
 import { getMainUrl } from '@/lib/env';
+import { Icon } from '@/components/ui/Icon';
+import IconPicker from '@/components/IconPicker';
+import { resolveGlyph } from '@/lib/icon-registry';
 
 const CHART_TYPES = [
   { value: 'line', label: '折线图' },
@@ -17,11 +20,6 @@ const CHART_TYPES = [
 const PRESET_COLORS = [
   '#6366f1', '#8b5cf6', '#ec4899', '#f43f5e', '#fb923c',
   '#facc15', '#34d399', '#22d3ee', '#38bdf8', '#64748b',
-];
-
-const PRESET_ICONS = [
-  '📊', '📈', '📉', '💰', '🏭', '📦', '🛒', '👥',
-  '⏱', '✅', '⚠️', '🔧', '📋', '🎯', '💡', '🔔',
 ];
 
 interface WidgetEditDialogProps {
@@ -91,6 +89,7 @@ export default function WidgetEditDialog({ widget, theme = 'light', onSave, onCl
 
   // Metric card fields
   const [mcIcon, setMcIcon] = useState<string>(cfg.icon || metricData?.icon || '');
+  const [showMcIconPicker, setShowMcIconPicker] = useState(false);
   const [mcValue, setMcValue] = useState<string>(String(cfg.value ?? metricData?.value ?? ''));
   const [mcUnit, setMcUnit] = useState<string>(cfg.unit ?? metricData?.unit ?? '');
   const [mcSubtitle, setMcSubtitle] = useState<string>(cfg.subtitle ?? metricData?.subtitle ?? '');
@@ -264,15 +263,32 @@ export default function WidgetEditDialog({ widget, theme = 'light', onSave, onCl
             <>
               <div>
                 <label className="text-[11px] text-[var(--jz-muted)] block mb-1">图标</label>
-                <div className="flex flex-wrap gap-1 items-center">
-                  {PRESET_ICONS.map(icon => (
-                    <button key={icon} onClick={() => setMcIcon(icon)}
-                      className={`w-8 h-8 rounded border text-lg flex items-center justify-center ${mcIcon === icon ? 'border-[var(--jz-accent)] bg-[var(--jz-accent-soft)]' : 'border-[var(--jz-border)] hover:border-[var(--jz-faint)]'}`}>
-                      {icon}
-                    </button>
-                  ))}
-                  {mcIcon && <button onClick={() => setMcIcon('')} className="text-[10px] text-[var(--jz-muted)] hover:text-red-500 ml-1">清除</button>}
+                <div className="flex items-center gap-2">
+                  <button type="button" onClick={() => setShowMcIconPicker(true)} title="更换图标"
+                    className="w-8 h-8 rounded border border-[var(--jz-border)] flex items-center justify-center hover:border-[var(--jz-accent)] text-[var(--jz-strong)]">
+                    {mcIcon ? (
+                      mcIcon.startsWith('kubai:') || mcIcon.startsWith('lib:') ? (
+                        <Icon name={mcIcon.startsWith('kubai:') ? mcIcon.slice(6) : mcIcon} size={16} />
+                      ) : resolveGlyph(undefined, mcIcon) ? (
+                        <Icon glyph={mcIcon} size={16} />
+                      ) : (
+                        <span style={{ fontSize: 16, lineHeight: 1 }}>{mcIcon}</span>
+                      )
+                    ) : <Icon name="image" size={16} />}
+                  </button>
+                  <button type="button" onClick={() => setShowMcIconPicker(true)}
+                    className="text-xs px-2.5 py-1 rounded border border-[var(--jz-border)] text-[var(--jz-muted)] hover:border-[var(--jz-accent)] hover:text-[var(--jz-accent)]">
+                    {mcIcon ? '更换图标' : '选择图标'}
+                  </button>
+                  {mcIcon && <button type="button" onClick={() => setMcIcon('')} className="text-[10px] text-[var(--jz-muted)] hover:text-red-500 ml-1">清除</button>}
                 </div>
+                {showMcIconPicker && (
+                  <IconPicker
+                    value={mcIcon}
+                    onPick={(v) => { setMcIcon(v); setShowMcIconPicker(false); }}
+                    onClose={() => setShowMcIconPicker(false)}
+                  />
+                )}
               </div>
 
               <div className="text-[10px] text-[var(--jz-accent)] bg-[var(--jz-accent-soft)] rounded px-2 py-1">

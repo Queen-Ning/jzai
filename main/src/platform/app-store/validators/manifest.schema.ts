@@ -109,6 +109,25 @@ const companionServiceSchema = z.object({
   maxRestarts: z.number().int().positive().max(20).optional().default(5),
 });
 
+const iconPackStyleSchema = z.object({
+  key: z.string().regex(/^[a-z][a-z0-9-]{0,31}$/),
+  label: i18nStringSchema.optional(),
+  /** 图标索引（相对应用安装目录），数组项字段：n 名称 / z 中文名 / c 分片号 */
+  index: z.string().min(1),
+  /** 单文件 sprite（线性/双色） */
+  sprite: z.string().optional(),
+  /** 分片 sprite 模板（分层），{c} 替换为分片号 */
+  spritePattern: z.string().optional(),
+  /** 兜底 viewBox（symbol 自带 viewBox 优先） */
+  viewBox: z.string().optional(),
+});
+
+/** 图标包声明：应用可被平台图标库从内部载入图标（安装后在选择器「从应用载入」里勾选入库） */
+const iconPackSchema = z.object({
+  name: i18nStringSchema.optional(),
+  styles: z.array(iconPackStyleSchema).min(1).max(16),
+});
+
 export const AppManifestSchema = z.object({
   manifestVersion: z.literal('1.0'),
   appId: z.string().regex(/^[a-z][a-z0-9]*(\.[a-z][a-z0-9-]*){2,}$/),
@@ -213,6 +232,8 @@ export const AppManifestSchema = z.object({
     })
     .optional(),
   panels: z.array(panelSchema).optional(),
+  /** 图标包声明：可供平台图标库从应用内载入图标 */
+  iconPack: iconPackSchema.optional(),
   agentDelegation: z.array(agentDelegationSchema).optional(),
   /** 伴随服务声明（PLAT-016） */
   services: z.array(companionServiceSchema).optional(),

@@ -5,6 +5,7 @@ import { useI18n } from '@/i18n';
 
 import { getMainUrl } from '@/lib/env';
 import { confirmDialog, alertSuccess, alertError } from '@/components/AppDialog';
+import { Icon } from '@/components/ui/Icon';
 const MAIN_URL = getMainUrl();
 
 function getToken() { return localStorage.getItem('jz_token') || ''; }
@@ -403,7 +404,7 @@ function CoWorkerPanelAdmin() {
                       <ul className="space-y-1">
                         {(s.items || []).map((it: any, i: number) => (
                           <li key={i} className="flex items-start gap-1.5 text-gray-700">
-                            <span className={it.covered ? 'text-emerald-500' : 'text-red-400'}>{it.covered ? '✓' : '✗'}</span>
+                            <span className={it.covered ? 'text-emerald-500' : 'text-red-400'}><Icon name={it.covered ? 'check' : 'x'} size={12} /></span>
                             <span>{it.item}{it.evidence && <span className="text-xs text-gray-400">　“{it.evidence}”</span>}</span>
                           </li>
                         ))}
@@ -414,7 +415,7 @@ function CoWorkerPanelAdmin() {
                       <ol className="space-y-1">
                         {(s.steps || []).map((st: any, i: number) => (
                           <li key={i} className="flex items-start gap-1.5 text-gray-700">
-                            <span className={st.hit ? 'text-emerald-500' : 'text-red-400'}>{st.hit ? '✓' : '✗'}</span>
+                            <span className={st.hit ? 'text-emerald-500' : 'text-red-400'}><Icon name={st.hit ? 'check' : 'x'} size={12} /></span>
                             <span>{i + 1}. {st.step}{st.evidence && <span className="text-xs text-gray-400">　“{st.evidence}”</span>}</span>
                           </li>
                         ))}
@@ -425,7 +426,7 @@ function CoWorkerPanelAdmin() {
                       <ul className="space-y-1">
                         {(s.fields || []).map((f: any, i: number) => (
                           <li key={i} className="flex items-start gap-1.5 text-gray-700">
-                            <span className={f.found ? 'text-emerald-500' : 'text-gray-300'}>{f.found ? '✓' : '○'}</span>
+                            <span className={f.found ? 'text-emerald-500' : 'text-gray-300'}><Icon name={f.found ? 'check' : 'circle'} size={12} /></span>
                             <span>{f.label}：<span className="text-gray-500">{f.value || '（未收集）'}</span></span>
                           </li>
                         ))}
@@ -518,7 +519,7 @@ function CoWorkerPanelAdmin() {
                     </div>
                     {buildResult.files && (
                       <div className="text-xs text-green-600 space-y-0.5">
-                        {buildResult.files.map((f, i) => <div key={i}>📄 {f}</div>)}
+                        {buildResult.files.map((f, i) => <div key={i} className="inline-flex items-center gap-1"><Icon name="file-text" size={11} />{f}</div>)}
                       </div>
                     )}
                     <p className="text-xs text-green-500 mt-2">被分配的员工也可以在"我的 CoWorker"页面直接下载。</p>
@@ -913,7 +914,7 @@ function OpenClawSourceCard() {
           {status.installed && !status.compatible && <span className="text-amber-600">· 自检未过</span>}
         </div>
         {status.installed && !status.bridgeInjected && (
-          <div className="text-amber-600">⚠ jianzhi-bridge 未注入</div>
+          <div className="text-amber-600 inline-flex items-center gap-1"><Icon name="triangle-alert" size={12} />jianzhi-bridge 未注入</div>
         )}
         {status.latest && status.latest !== status.version && (
           <div className="text-indigo-600">可升级至 {status.latest}</div>
@@ -1110,7 +1111,7 @@ function WindowsAppCard() {
       )}
       {!downloading && downloadProgress?.phase === 'done' && (
         <div className="mt-2 text-emerald-600">
-          ✓ {downloadProgress.message || '下载完成'}
+          <Icon name="check" size={12} className="inline-block align-middle mr-1" />{downloadProgress.message || '下载完成'}
         </div>
       )}
       {!downloading && downloadProgress?.phase === 'error' && (

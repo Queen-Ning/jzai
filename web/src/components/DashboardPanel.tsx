@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { useI18n } from '@/i18n';
+import { AgentIcon } from '@/components/AgentIcon';
 
 import { getMainUrl } from '@/lib/env';
 const MAIN_URL = getMainUrl();
@@ -379,7 +380,7 @@ function AgentStats() {
           return (
             <div key={a.id} className="border border-gray-200 rounded-lg p-4">
               <div className="flex items-center gap-2 mb-2">
-                <span className="text-lg">{a.icon}</span>
+                <span className="text-lg inline-flex items-center"><AgentIcon agent={a} size={20} /></span>
                 <span className="text-sm font-medium text-gray-700">{a.name}</span>
               </div>
               <div className="flex gap-4 text-sm">
