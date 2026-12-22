@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useCallback, useEffect, useRef, startTransition } from 'react';
+import { Fragment, useState, useCallback, useEffect, useRef, startTransition } from 'react';
 import Sidebar from '@/components/Sidebar';
 import ChatBubble from '@/components/ChatBubble';
 import { chatLayoutFor } from '@/lib/chat-layout';
@@ -935,12 +935,14 @@ export default function Home() {
         {openPanels.length > 0 && (
         <div className="h-11 bg-white border-b border-gray-200 flex items-center gap-2 shrink-0 px-2">
           <div className="jz-tabs-scroll flex items-center gap-1 min-w-0 overflow-x-auto flex-1">
-            {openPanels.map(id => {
+            {openPanels.map((id, idx) => {
               const p = sidebarPanels.find(sp => sp.id === id);
               const isActive = id === activePanelId;
               return (
+                <Fragment key={id}>
+                {/* 页签之间的细短线间隔（首个页签前不渲染） */}
+                {idx > 0 && <span className="w-px h-3.5 bg-gray-200 shrink-0" />}
                 <div
-                  key={id}
                   data-kubai-trigger
                   onClick={() => activatePanel(id)}
                   className={`flex items-center gap-1.5 pl-2.5 pr-1 py-1 rounded-md text-sm cursor-pointer shrink-0 select-none transition-colors ${
@@ -964,6 +966,7 @@ export default function Home() {
                     ><X size={11} color="currentColor" strokeWidth={2} trigger="none" /></button>
                   )}
                 </div>
+                </Fragment>
               );
             })}
           </div>
