@@ -863,19 +863,21 @@ export default function Home() {
         {/* 固定顶栏：左侧是当前视图名或已打开面板的页签，右侧是全局工具 */}
         <div className="h-11 bg-white border-b border-gray-200 flex items-center gap-2 shrink-0 px-2">
           <div className="jz-tabs-scroll flex items-center gap-1 min-w-0 overflow-x-auto flex-1">
-            {/* 对话是固定首项，点它回聊天视图 */}
-            <button
-              data-kubai-trigger
-              onClick={() => handleNavigate('chat')}
-              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-sm shrink-0 select-none transition-colors ${
-                activePanelId === null
-                  ? 'bg-[var(--jz-active-bg,#eef2ff)] text-[var(--jz-active-fg,#4f46e5)] font-medium'
-                  : 'text-gray-500 hover:bg-gray-100 hover:text-gray-700'
-              }`}
-            >
-              <Icon name="messages-square" size={15} />
-              <span className="whitespace-nowrap">{t('nav.chat')}</span>
-            </button>
+            {/* 对话页签只在已打开面板时出现（点它回聊天视图）；初始无面板时不显示任何页签 */}
+            {openPanels.length > 0 && (
+              <button
+                data-kubai-trigger
+                onClick={() => handleNavigate('chat')}
+                className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-sm shrink-0 select-none transition-colors ${
+                  activePanelId === null
+                    ? 'bg-[var(--jz-active-bg,#eef2ff)] text-[var(--jz-active-fg,#4f46e5)] font-medium'
+                    : 'text-gray-500 hover:bg-gray-100 hover:text-gray-700'
+                }`}
+              >
+                <Icon name="messages-square" size={15} />
+                <span className="whitespace-nowrap">{t('nav.chat')}</span>
+              </button>
+            )}
             {openPanels.length > 0 && <span className="w-px h-4 bg-gray-200 mx-0.5 shrink-0" />}
             {openPanels.map(id => {
               const p = sidebarPanels.find(sp => sp.id === id);
