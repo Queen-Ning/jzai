@@ -216,7 +216,7 @@ export class DashboardService implements OnModuleInit, OnModuleDestroy {
     return { dashboard, widgets };
   }
 
-  async updateDashboard(id: string, userId: string, updates: { name?: string; description?: string; theme?: 'light' | 'dark' }): Promise<Dashboard> {
+  async updateDashboard(id: string, userId: string, updates: { name?: string; description?: string; theme?: 'light' | 'dark' | 'system' }): Promise<Dashboard> {
     await this.assertOwner(id, userId);
     const sets: string[] = [];
     const params: any[] = [];

@@ -1,8 +1,24 @@
 import type { NextConfig } from "next";
 
+// kubai-icons 官方 */dynamic 装载器内含 5345 个静态 import()，会把全量图标拉进构建图
+//（5300+ chunk，构建从约 1 分钟膨胀到 8 分钟）。替换为运行时按名加载的装载器，
+// 图标文件由 scripts/copy-kubai-icons.mjs 复制到 public/kubai-icons（见 src/lib/kubai-loaders/）。
+const kubaiDynamicAlias = {
+  "kubai-icons/line/dynamic": "./src/lib/kubai-loaders/line.ts",
+  "kubai-icons/duotone/dynamic": "./src/lib/kubai-loaders/duotone.ts",
+  "kubai-icons/dynamic": "./src/lib/kubai-loaders/layered.ts",
+};
+
 const nextConfig: NextConfig = {
   output: "standalone",
   allowedDevOrigins: ["192.168.110.27", "*.local"],
+  turbopack: {
+    resolveAlias: { ...kubaiDynamicAlias },
+  },
+  webpack: (config) => {
+    Object.assign(config.resolve.alias, kubaiDynamicAlias);
+    return config;
+  },
   async headers() {
     return [
       {
