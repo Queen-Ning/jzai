@@ -846,6 +846,79 @@ export default function Home() {
     );
   }
 
+  // 全局工具（扫码、收件箱、外观、账号）：打开面板后显示在统一顶栏右侧；
+  // 初始无面板时不渲染统一顶栏，它们回到对话区顶栏右侧（PR#6 之前的布局）
+  const globalTools = (
+    <div className="flex items-center gap-2 shrink-0">
+      <div data-kubai-trigger>
+        <MobileAccessQr url={mobileAccessUrl} />
+      </div>
+      <div data-kubai-trigger>
+        <InboxBell token={token} />
+      </div>
+      {/* 外观设置：与「设置 → 外观」同一份配置 */}
+      <button
+        data-kubai-trigger
+        onClick={() => setShowAppearance(true)}
+        className="w-8 h-8 rounded-lg text-gray-400 hover:text-indigo-600 hover:bg-indigo-50 inline-flex items-center justify-center transition-colors"
+        title="外观设置"
+        aria-label="外观设置"
+      >
+        <Icon name="palette" size={17} />
+      </button>
+      <div className="relative group" data-kubai-trigger>
+        <div className="w-8 h-8 rounded-full bg-indigo-600 text-white flex items-center justify-center text-xs font-semibold cursor-pointer">
+          {(user.username || user.name).charAt(0)}
+        </div>
+        <div className="hidden group-hover:block absolute right-0 top-8 bg-white border border-gray-200 rounded-lg p-2 min-w-[140px] shadow-lg z-50">
+          <div className="px-2 py-1 text-sm font-medium">{user.username || user.name}</div>
+          <div className="border-t border-gray-100 my-1"></div>
+          <div className="relative group/lang">
+            <button className="w-full text-left px-2 py-1 text-xs text-gray-500 hover:text-gray-700 hover:bg-gray-50 rounded flex items-center justify-between">
+              <span>🌐 {t('user.language')}</span>
+              <span className="text-[10px] text-gray-300 ml-2">{LOCALES.find(l => l.value === locale)?.label} ▸</span>
+            </button>
+            <div className="hidden group-hover/lang:block absolute right-full top-0 mr-1 bg-white border border-gray-200 rounded-lg py-1 shadow-lg min-w-[120px] z-50">
+              {LOCALES.map(l => (
+                <button key={l.value} onClick={() => setLocale(l.value)}
+                  className={`w-full text-left px-3 py-1.5 text-xs hover:bg-gray-50 ${locale === l.value ? 'text-indigo-600 font-medium' : 'text-gray-500'}`}>
+                  {locale === l.value && <span className="mr-1">✓</span>}{l.label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="relative group/msg">
+            <button className="w-full text-left px-2 py-1 text-xs text-gray-500 hover:text-gray-700 hover:bg-gray-50 rounded flex items-center justify-between">
+              <span>🔔 {t('msgDisplay.title')}</span>
+              <span className="text-[10px] text-gray-300">▸</span>
+            </button>
+            <div className="hidden group-hover/msg:block absolute right-full top-0 mr-1 bg-white border border-gray-200 rounded-lg py-1 shadow-lg min-w-[160px] z-50">
+              {(['toolProcess', 'toolResult', 'sourceRef'] as const).map(key => {
+                const globalOff = msgDisplay.isDisabledByGlobal(key);
+                const agentOff = msgDisplay.isDisabledByAgent(key);
+                const disabled = globalOff || agentOff;
+                const checked = msgDisplay.shouldShow(key);
+                return (
+                  <label key={key} className={`flex items-center gap-2 px-3 py-1.5 text-xs ${disabled ? 'opacity-40' : 'hover:bg-gray-50 cursor-pointer'}`}>
+                    <input type="checkbox" checked={checked} disabled={disabled}
+                      onChange={() => msgDisplay.saveUser('_all', { [key]: !checked })}
+                      className="rounded border-gray-300 text-indigo-600" />
+                    {t(`msgDisplay.${key}`)}
+                  </label>
+                );
+              })}
+            </div>
+          </div>
+          <button onClick={() => setShowEmailPanel(true)} className="w-full text-left px-2 py-1 text-xs text-gray-500 hover:text-gray-700 hover:bg-gray-50 rounded">
+            ✉️ 我的邮箱
+          </button>
+          <div className="border-t border-gray-100 my-1"></div>
+          <button onClick={handleLogout} className="w-full text-left px-2 py-1 text-xs text-gray-500 hover:text-red-500 hover:bg-gray-50 rounded">{t('user.logout')}</button>
+        </div>
+      </div>
+    </div>
+  );
+
   return (
     <div className="flex flex-col h-full">
       {isAdmin && needsGuidedConfig && (
@@ -855,30 +928,27 @@ export default function Home() {
       <Sidebar active={activePanelId ?? 'chat'} onNavigate={handleNavigate} panels={sidebarPanels} onCustomize={() => setShowCustomize(true)} />
 
       <div className="flex flex-1 flex-col overflow-hidden relative">
-        {/* 统一顶栏：左侧是「对话 + 已打开面板」的页签（可横向滚动），
-            右侧是会话历史、新对话、智能体选择、消息与账号等工具。
-            原先页签栏与聊天区顶栏是上下两行，合并后省下一行高度 */}
+        {/* 统一顶栏只在有已打开面板时渲染：左侧是「对话 + 已打开面板」的页签（可横向滚动），
+            右侧是扫码、收件箱、外观与账号等全局工具。
+            初始无面板时不渲染本行，对话区顶栏（会话历史/新建会话/智能体标题 + 全局工具）即页面顶栏 */}
 
-
-        {/* 固定顶栏：左侧是当前视图名或已打开面板的页签，右侧是全局工具 */}
+        {openPanels.length > 0 && (
         <div className="h-11 bg-white border-b border-gray-200 flex items-center gap-2 shrink-0 px-2">
           <div className="jz-tabs-scroll flex items-center gap-1 min-w-0 overflow-x-auto flex-1">
-            {/* 对话页签只在已打开面板时出现（点它回聊天视图）；初始无面板时不显示任何页签 */}
-            {openPanels.length > 0 && (
-              <button
-                data-kubai-trigger
-                onClick={() => handleNavigate('chat')}
-                className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-sm shrink-0 select-none transition-colors ${
-                  activePanelId === null
-                    ? 'bg-[var(--jz-active-bg,#eef2ff)] text-[var(--jz-active-fg,#4f46e5)] font-medium'
-                    : 'text-gray-500 hover:bg-gray-100 hover:text-gray-700'
-                }`}
-              >
-                <Icon name="messages-square" size={15} />
-                <span className="whitespace-nowrap">{t('nav.chat')}</span>
-              </button>
-            )}
-            {openPanels.length > 0 && <span className="w-px h-4 bg-gray-200 mx-0.5 shrink-0" />}
+            {/* 对话是固定首项，点它回聊天视图（本栏只在有已打开面板时渲染） */}
+            <button
+              data-kubai-trigger
+              onClick={() => handleNavigate('chat')}
+              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-sm shrink-0 select-none transition-colors ${
+                activePanelId === null
+                  ? 'bg-[var(--jz-active-bg,#eef2ff)] text-[var(--jz-active-fg,#4f46e5)] font-medium'
+                  : 'text-gray-500 hover:bg-gray-100 hover:text-gray-700'
+              }`}
+            >
+              <Icon name="messages-square" size={15} />
+              <span className="whitespace-nowrap">{t('nav.chat')}</span>
+            </button>
+            <span className="w-px h-4 bg-gray-200 mx-0.5 shrink-0" />
             {openPanels.map(id => {
               const p = sidebarPanels.find(sp => sp.id === id);
               const isActive = id === activePanelId;
@@ -911,77 +981,9 @@ export default function Home() {
               );
             })}
           </div>
-          <div className="flex items-center gap-2 shrink-0 pl-3 border-l border-gray-200">
-            <div data-kubai-trigger>
-              <MobileAccessQr url={mobileAccessUrl} />
-            </div>
-            <div data-kubai-trigger>
-              <InboxBell token={token} />
-            </div>
-          {/* 外观设置：与「设置 → 外观」同一份配置 */}
-          <button
-            data-kubai-trigger
-            onClick={() => setShowAppearance(true)}
-            className="w-8 h-8 rounded-lg text-gray-400 hover:text-indigo-600 hover:bg-indigo-50 inline-flex items-center justify-center transition-colors"
-            title="外观设置"
-            aria-label="外观设置"
-          >
-            <Icon name="palette" size={17} />
-          </button>
-            <div className="relative group" data-kubai-trigger>
-              <div className="w-8 h-8 rounded-full bg-indigo-600 text-white flex items-center justify-center text-xs font-semibold cursor-pointer">
-                {(user.username || user.name).charAt(0)}
-              </div>
-              <div className="hidden group-hover:block absolute right-0 top-8 bg-white border border-gray-200 rounded-lg p-2 min-w-[140px] shadow-lg z-50">
-                <div className="px-2 py-1 text-sm font-medium">{user.username || user.name}</div>
-                {/* <div className="px-2 py-0.5 text-xs text-gray-400">{getRoleName(user.role)}</div>
-                <div className="px-2 py-0.5 text-xs text-gray-400">{user.name} · {user.email}</div> */}
-                <div className="border-t border-gray-100 my-1"></div>
-                <div className="relative group/lang">
-                  <button className="w-full text-left px-2 py-1 text-xs text-gray-500 hover:text-gray-700 hover:bg-gray-50 rounded flex items-center justify-between">
-                    <span>🌐 {t('user.language')}</span>
-                    <span className="text-[10px] text-gray-300 ml-2">{LOCALES.find(l => l.value === locale)?.label} ▸</span>
-                  </button>
-                  <div className="hidden group-hover/lang:block absolute right-full top-0 mr-1 bg-white border border-gray-200 rounded-lg py-1 shadow-lg min-w-[120px] z-50">
-                    {LOCALES.map(l => (
-                      <button key={l.value} onClick={() => setLocale(l.value)}
-                        className={`w-full text-left px-3 py-1.5 text-xs hover:bg-gray-50 ${locale === l.value ? 'text-indigo-600 font-medium' : 'text-gray-500'}`}>
-                        {locale === l.value && <span className="mr-1">✓</span>}{l.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-                <div className="relative group/msg">
-                  <button className="w-full text-left px-2 py-1 text-xs text-gray-500 hover:text-gray-700 hover:bg-gray-50 rounded flex items-center justify-between">
-                    <span>🔔 {t('msgDisplay.title')}</span>
-                    <span className="text-[10px] text-gray-300">▸</span>
-                  </button>
-                  <div className="hidden group-hover/msg:block absolute right-full top-0 mr-1 bg-white border border-gray-200 rounded-lg py-1 shadow-lg min-w-[160px] z-50">
-                    {(['toolProcess', 'toolResult', 'sourceRef'] as const).map(key => {
-                      const globalOff = msgDisplay.isDisabledByGlobal(key);
-                      const agentOff = msgDisplay.isDisabledByAgent(key);
-                      const disabled = globalOff || agentOff;
-                      const checked = msgDisplay.shouldShow(key);
-                      return (
-                        <label key={key} className={`flex items-center gap-2 px-3 py-1.5 text-xs ${disabled ? 'opacity-40' : 'hover:bg-gray-50 cursor-pointer'}`}>
-                          <input type="checkbox" checked={checked} disabled={disabled}
-                            onChange={() => msgDisplay.saveUser('_all', { [key]: !checked })}
-                            className="rounded border-gray-300 text-indigo-600" />
-                          {t(`msgDisplay.${key}`)}
-                        </label>
-                      );
-                    })}
-                  </div>
-                </div>
-                <button onClick={() => setShowEmailPanel(true)} className="w-full text-left px-2 py-1 text-xs text-gray-500 hover:text-gray-700 hover:bg-gray-50 rounded">
-                  ✉️ 我的邮箱
-                </button>
-                <div className="border-t border-gray-100 my-1"></div>
-                <button onClick={handleLogout} className="w-full text-left px-2 py-1 text-xs text-gray-500 hover:text-red-500 hover:bg-gray-50 rounded">{t('user.logout')}</button>
-              </div>
-            </div>
-          </div>
+          <div className="pl-3 border-l border-gray-200 flex items-center shrink-0">{globalTools}</div>
         </div>
+        )}
 
         <div className="flex flex-1 overflow-hidden relative">
         {/* Content area — keep-alive: open panels stay mounted, hidden via CSS; tabs switch active
@@ -1124,6 +1126,8 @@ export default function Home() {
               <button onClick={() => { setExpanded(true); setShowFloating(true); }}
                 className="text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded px-1.5 py-0.5 mr-2 text-sm" title={t('user.floatingMode')}>⬡</button>
             )}
+            {/* 初始无面板时本行即页面顶栏：全局工具回到这里（PR#6 之前的布局）；打开面板后移至统一顶栏 */}
+            {openPanels.length === 0 && globalTools}
           </div>
 
           {/* Chat content + session list overlay */}
