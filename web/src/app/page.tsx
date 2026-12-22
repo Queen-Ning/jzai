@@ -928,27 +928,13 @@ export default function Home() {
       <Sidebar active={activePanelId ?? 'chat'} onNavigate={handleNavigate} panels={sidebarPanels} onCustomize={() => setShowCustomize(true)} />
 
       <div className="flex flex-1 flex-col overflow-hidden relative">
-        {/* 统一顶栏只在有已打开面板时渲染：左侧是「对话 + 已打开面板」的页签（可横向滚动），
-            右侧是扫码、收件箱、外观与账号等全局工具。
+        {/* 统一顶栏只在有已打开面板时渲染：左侧是已打开面板的页签（可横向滚动，不含「对话」——
+            回对话用侧栏「对话」或面板的浮窗/分栏对话），右侧是扫码、收件箱、外观与账号等全局工具。
             初始无面板时不渲染本行，对话区顶栏（会话历史/新建会话/智能体标题 + 全局工具）即页面顶栏 */}
 
         {openPanels.length > 0 && (
         <div className="h-11 bg-white border-b border-gray-200 flex items-center gap-2 shrink-0 px-2">
           <div className="jz-tabs-scroll flex items-center gap-1 min-w-0 overflow-x-auto flex-1">
-            {/* 对话是固定首项，点它回聊天视图（本栏只在有已打开面板时渲染） */}
-            <button
-              data-kubai-trigger
-              onClick={() => handleNavigate('chat')}
-              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-sm shrink-0 select-none transition-colors ${
-                activePanelId === null
-                  ? 'bg-[var(--jz-active-bg,#eef2ff)] text-[var(--jz-active-fg,#4f46e5)] font-medium'
-                  : 'text-gray-500 hover:bg-gray-100 hover:text-gray-700'
-              }`}
-            >
-              <Icon name="messages-square" size={15} />
-              <span className="whitespace-nowrap">{t('nav.chat')}</span>
-            </button>
-            <span className="w-px h-4 bg-gray-200 mx-0.5 shrink-0" />
             {openPanels.map(id => {
               const p = sidebarPanels.find(sp => sp.id === id);
               const isActive = id === activePanelId;
