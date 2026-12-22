@@ -12,7 +12,7 @@ import DevMcpCard from '@/components/DevMcpCard';
 import TemporalStatusCard from '@/components/TemporalStatusCard';
 import { useAuth } from '@/hooks/useAuth';
 import GrantEditor from '@/components/authz/GrantEditor';
-import AppPermissionsPanel from '@/components/authz/AppPermissionsPanel';
+import RolePermissionsPanel from '@/components/authz/RolePermissionsPanel';
 import UserManagePanel from '@/components/UserManagePanel';
 import TimerPanel from '@/components/TimerPanel';
 import McpExposePanel from '@/components/McpExposePanel';
@@ -48,7 +48,7 @@ function authHeaders(): Record<string, string> {
 
 export default function SettingsPanel() {
   const { t } = useI18n();
-  const [activeTab, setActiveTab] = useState<'model' | 'toolMgmt' | 'general' | 'credentials' | 'analytics' | 'oem' | 'users' | 'appPerms' | 'timer' | 'appearance'>('model');
+  const [activeTab, setActiveTab] = useState<'model' | 'toolMgmt' | 'general' | 'credentials' | 'analytics' | 'oem' | 'users' | 'rolePerms' | 'timer' | 'appearance'>('model');
   // Note: 'credentials' tab is hidden from the tab bar but still rendered for backward compatibility
   const [toolsSubTab, setToolsSubTab] = useState<'builtin' | 'custom' | 'mcp' | 'email'>('builtin');
   const [generalSubTab, setGeneralSubTab] = useState<'msgDisplay' | 'license' | 'system' | 'shortcuts'>('msgDisplay');
@@ -104,6 +104,8 @@ export default function SettingsPanel() {
     oem: 'cfg:oem', users: 'cfg:users', appPerms: 'cfg:appPerms', general: 'cfg:general',
     appearance: 'cfg:appearance',
   };
+  // T-P-27「角色与权限」：平台权限需 cfg:users，应用权限需 cfg:appPerms，持有其一即可进入
+  const canRolePerms = hasCfg('cfg:users') || hasCfg('cfg:appPerms');
   const { shortcuts, save: saveShortcuts, reset: resetShortcuts } = useShortcuts(token);
   const { panels: sidebarPanels } = useSidebar(token);
   const [editItems, setEditItems] = useState<typeof shortcuts | null>(null);
@@ -404,7 +406,7 @@ export default function SettingsPanel() {
   return (
     <div className="p-6 overflow-y-auto h-full">
       <div className="flex gap-2 mb-6">
-        {([['model', t('settings.models')], ['toolMgmt', '工具管理'], ['timer', '定时任务'], ['credentials', '系统凭证'], ['analytics', '运营分析'], ['oem', '三方扩展'], ['users', '用户与组织'], ['appPerms', '应用权限'], ['general', '系统通用'], ['appearance', '系统外观']] as const).filter(([tab]) => tab !== 'credentials' && hasCfg(TAB_PERMS[tab])).map(([tab, label]) => (
+        {([['model', t('settings.models')], ['toolMgmt', '工具管理'], ['timer', '定时任务'], ['credentials', '系统凭证'], ['analytics', '运营分析'], ['oem', '三方扩展'], ['users', '用户与组织'], ['rolePerms', '角色与权限'], ['general', '系统通用'], ['appearance', '系统外观']] as const).filter(([tab]) => tab !== 'credentials' && (tab === 'rolePerms' ? canRolePerms : hasCfg(TAB_PERMS[tab]))).map(([tab, label]) => (
           <button key={tab} onClick={() => {
             setActiveTab(tab);
             if (tab === 'toolMgmt') {
@@ -1400,10 +1402,10 @@ export default function SettingsPanel() {
         </div>
       )}
 
-      {/* MC12（T-P-20）：应用权限，仅管理员；接口同样只给管理员 */}
-      {activeTab === 'appPerms' && hasCfg('cfg:appPerms') && (
+      {/* T-P-27：角色与权限（合并原「角色权限」与「应用权限」，按角色授予平台权限与应用权限） */}
+      {activeTab === 'rolePerms' && canRolePerms && (
         <div className="h-[calc(100%-3.5rem)]">
-          <AppPermissionsPanel />
+          <RolePermissionsPanel canPlatform={hasCfg('cfg:users')} canApps={hasCfg('cfg:appPerms')} />
         </div>
       )}
 

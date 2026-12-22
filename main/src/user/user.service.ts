@@ -4,6 +4,8 @@ import * as crypto from 'crypto';
 import * as jwt from 'jsonwebtoken';
 import { DbService } from '../db/db.service';
 import { CacheService } from '../cache/cache.service';
+import type { OpenCredentialClaim } from '../platform/app-store/services/open-api.types';
+import { copyRoleAppGrants } from '../platform/app-store/services/role-app-grants';
 
 const _securityLogger = new Logger('Security');
 let JWT_SECRET = process.env.JWT_SECRET || '';
@@ -15,6 +17,38 @@ if (!JWT_SECRET) {
   // 开发环境：生成固定种子密钥（基于机器信息，重启不变）
   JWT_SECRET = crypto.createHash('sha256').update(`jz-dev-${require('os').hostname()}`).digest('hex');
   _securityLogger.warn('JWT_SECRET 未设置，使用开发环境密钥。生产环境请设置: JWT_SECRET=<你的密钥>');
+}
+
+/**
+ * MC19 应用开放接口：签发凭据令牌（集成账号的身份，声明 oc 为凭据）。只由 AppOpenApiService 在核对凭据后调用。
+ */
+export function signOpenApiToken(params: {
+  userId: string; email: string; username: string; roleId: string; permissions: readonly string[];
+  credential: OpenCredentialClaim; expiresInSeconds: number;
+}): string {
+  return jwt.sign(
+    {
+      id: params.userId, email: params.email, username: params.username, roleId: params.roleId, permissions: params.permissions,
+      oc: { id: params.credential.id, app: params.credential.appId, ref: params.credential.scopeRef },
+    },
+    JWT_SECRET, { expiresIn: params.expiresInSeconds },
+  );
+}
+
+/** 令牌中的凭据声明（MC19）；不是凭据令牌或无效时为 null */
+export function readOpenCredentialClaim(token: string): OpenCredentialClaim | null {
+  try {
+    const payload = jwt.verify(token, JWT_SECRET) as any;
+    return openClaimOf(payload);
+  } catch {
+    return null;
+  }
+}
+
+function openClaimOf(payload: any): OpenCredentialClaim | null {
+  const oc = payload?.oc;
+  if (!oc || typeof oc.id !== 'string' || typeof oc.app !== 'string') return null;
+  return { id: oc.id, appId: oc.app, scopeRef: typeof oc.ref === 'string' ? oc.ref : null };
 }
 
 export const ALL_PERMISSIONS = [
@@ -52,6 +86,8 @@ export interface Role {
 
 export interface UserPublic {
   id: string; name: string; username: string; email: string; role: Role; status: string; lastLoginAt?: string; passwordChanged?: boolean;
+  /** MC19：集成账号（只用于应用开放接口，不能登录） */
+  isIntegration?: boolean;
 }
 
 const DEFAULT_ROLES: Role[] = [
@@ -62,6 +98,23 @@ const DEFAULT_ROLES: Role[] = [
 
 /** 内置角色 id：只读，不可修改/删除，新建角色只能以它们为继承基线 */
 const BUILTIN_ROLE_IDS = ['admin', 'user'] as const;
+
+/**
+ * 角色可写入的权限：权限字典中除 sys:admin 外的全部项。
+ * sys:admin 只能由内置 admin 角色持有，否则持有 cfg:users 的人可以给自定义角色写入 sys:admin 提权。
+ */
+export function assertGrantablePermissions(permissions: readonly string[]): void {
+  if (!Array.isArray(permissions)) throw new Error('permissions 必须是数组');
+  const valid = new Set<string>(ALL_PERMISSIONS);
+  const invalid = permissions.filter(p => !valid.has(p));
+  if (invalid.length > 0) throw new Error(`未知权限项: ${invalid.join(', ')}`);
+  if (permissions.includes('sys:admin')) throw new Error('sys:admin 只能由内置管理员角色持有');
+}
+
+/** 新角色 id：名称（空白转下划线）加 base36 时间后缀 */
+function roleIdOf(name: string): string {
+  return name.toLowerCase().replace(/\s+/g, '_') + '_' + Date.now().toString(36).slice(-4);
+}
 
 /** 自动附带必需权限（如 chat:use），避免编辑角色时因授权项隐藏而被剔除 */
 function withRequiredPermissions(perms: Permission[]): Permission[] {
@@ -139,13 +192,9 @@ export class UserService implements OnModuleInit {
     if (!(BUILTIN_ROLE_IDS as readonly string[]).includes(baseRoleId)) {
       throw new Error('新建角色必须选择继承的内置角色（admin 或 user）');
     }
-    const valid = new Set<string>(ALL_PERMISSIONS);
-    const invalid = permissions.filter(p => !valid.has(p));
-    if (invalid.length > 0) {
-      throw new Error(`未知权限项: ${invalid.join(', ')}`);
-    }
+    assertGrantablePermissions(permissions);
     const perms = withRequiredPermissions(permissions);
-    const id = name.toLowerCase().replace(/\s+/g, '_') + '_' + Date.now().toString(36).slice(-4);
+    const id = roleIdOf(name);
     await this.db.query('INSERT INTO jz_roles(id,name,description,permissions,is_system) VALUES($1,$2,$3,$4,FALSE)', [id, name, description, perms]);
     return { id, name, description, permissions: perms, isSystem: false };
   }
@@ -156,6 +205,7 @@ export class UserService implements OnModuleInit {
     }
     const role = await this.getRole(id);
     if (!role) return null;
+    if (updates.permissions !== undefined) assertGrantablePermissions(updates.permissions);
     const name = updates.name || role.name;
     const desc = updates.description || role.description;
     const perms = updates.permissions ? withRequiredPermissions(updates.permissions) : role.permissions;
@@ -168,8 +218,46 @@ export class UserService implements OnModuleInit {
     if (!role || role.isSystem) return false;
     const { rows } = await this.db.query('SELECT COUNT(*) FROM jz_users WHERE role_id=$1', [id]);
     if (Number(rows[0].count) > 0) return false;
+    await this.purgeRoleGrants(id);
     await this.db.query('DELETE FROM jz_roles WHERE id=$1', [id]);
     return true;
+  }
+
+  /**
+   * 复制为新角色（T-P-27）：平台权限（不含 sys:admin）与全部应用授权一并复制，在一个事务内完成。
+   * 内置角色也可作为来源（复制内置「管理员」得到的是不含 sys:admin 的自定义角色）。
+   */
+  async copyRole(sourceId: string, name: string, description?: string): Promise<{ role: Role; appGrants: number }> {
+    const source = await this.getRole(sourceId);
+    if (!source) throw new NotFoundException('来源角色不存在');
+    const trimmed = (name ?? '').trim();
+    if (!trimmed) throw new Error('角色名称不能为空');
+    const perms = withRequiredPermissions(source.permissions.filter(p => p !== 'sys:admin'));
+    const desc = description ?? source.description ?? '';
+    const id = roleIdOf(trimmed);
+    const appGrants = await this.db.transaction(async client => {
+      await client.query(
+        'INSERT INTO jz_roles(id,name,description,permissions,is_system) VALUES($1,$2,$3,$4,FALSE)',
+        [id, trimmed, desc, perms],
+      );
+      return copyRoleAppGrants(client, sourceId, id, 'merge');
+    });
+    return { role: { id, name: trimmed, description: desc, permissions: perms, isSystem: false }, appGrants };
+  }
+
+  /** 删除角色时清掉以它为对象的授权（多态引用无外键，不清会留下孤儿行）；单表失败不影响删除 */
+  private async purgeRoleGrants(roleId: string): Promise<void> {
+    const statements: Array<[string, string]> = [
+      ['jz_app_grants', "DELETE FROM jz_app_grants WHERE target_type='role' AND target_id=$1"],
+      ['jz_resource_grants', "DELETE FROM jz_resource_grants WHERE target_type='role' AND target_id=$1"],
+    ];
+    for (const [table, sql] of statements) {
+      try {
+        await this.db.query(sql, [roleId]);
+      } catch (err: any) {
+        this.logger.warn(`删除角色 ${roleId} 时清理 ${table} 失败: ${err?.message ?? err}`);
+      }
+    }
   }
 
   /** 角色编辑器可授予的权限项（EDITABLE_PERMISSIONS；chat:use 为必需权限自动附带，不展示） */
@@ -209,6 +297,8 @@ export class UserService implements OnModuleInit {
     const user = rows[0];
     if (!user) throw new Error('用户不存在');
     if (user.status === 'disabled') throw new Error('账号已禁用');
+    // MC19：集成账号只用于应用开放接口的凭据调用，不能登录
+    if (user.is_integration) throw new Error('集成账号不能登录');
     if (!await bcrypt.compare(password, user.password)) throw new Error('密码错误');
 
     await this.db.query('UPDATE jz_users SET last_login_at=NOW() WHERE id=$1', [user.id]);
@@ -283,7 +373,7 @@ export class UserService implements OnModuleInit {
     await this.cache.del(`refresh:${refreshToken}`);
 
     const user = await this.getUser(data.userId);
-    if (!user || user.status === 'disabled') return null;
+    if (!user || user.status === 'disabled' || user.isIntegration) return null;
 
     const role = await this.getRole(user.role.id);
     const newAccessToken = this.signAccessToken({ id: user.id, email: user.email, username: user.username, role_id: user.role.id }, role);
@@ -311,6 +401,9 @@ export class UserService implements OnModuleInit {
       };
       // Forward additional claims from JWT (e.g., coworkerId for CoWorker clients)
       if (payload.coworkerId) user.coworkerId = payload.coworkerId;
+      // MC19：凭据令牌带凭据（守卫只放行声明了 @OpenApiRoute 的路由）
+      const open = openClaimOf(payload);
+      if (open) user.openCredential = open;
       return user;
     } catch { return null; }
   }
@@ -407,7 +500,7 @@ export class UserService implements OnModuleInit {
 
   private async mapUser(row: any): Promise<UserPublic> {
     const role = await this.getRole(row.role_id) || DEFAULT_ROLES[1];
-    return { id: row.id, name: row.name, username: row.username || row.name, email: row.email, role, status: row.status, lastLoginAt: row.last_login_at?.toISOString(), passwordChanged: row.password_changed !== false };
+    return { id: row.id, name: row.name, username: row.username || row.name, email: row.email, role, status: row.status, lastLoginAt: row.last_login_at?.toISOString(), passwordChanged: row.password_changed !== false, ...(row.is_integration ? { isIntegration: true } : {}) };
   }
 
   // ===== User Profile Management (Revised: Reuse jz_users, only extend in jz_user_profiles) =====

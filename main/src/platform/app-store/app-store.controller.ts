@@ -21,6 +21,8 @@ import { AppUpgradeService } from './services/app-upgrade.service';
 import {
   AppGrantService, GRANT_LEVELS, GRANT_TARGET_TYPES, GrantLevel, GrantTargetType,
 } from './services/app-grant.service';
+import { ROLE_GRANT_COPY_MODES, type RoleGrantCopyMode } from './services/role-app-grants';
+import { Audit } from '../../common/audit.interceptor';
 import { AppMcpExposeService } from './services/app-mcp-expose.service';
 import { AppAuditService } from './services/app-audit.service';
 import { AppStagingService } from './services/app-staging.service';
@@ -41,7 +43,9 @@ import { InvocationContextFactory } from './runtime/invocation-context.factory';
 import { parseManifestCapabilities } from './services/app-capability.service';
 import { ToolBridgeService } from '../../agent/tool-bridge/tool-bridge.service';
 import { Public } from '../auth/public.decorator';
-import { memStorage } from './dto/mem-storage';
+import { OpenApiRoute } from '../auth/open-api-route.decorator';
+import { AppOpenApiService, type OpenCredentialClaim } from './services/app-open-api.service';
+import { diskStorage } from 'multer';
 import { isFirstPartyAppId } from './first-party';
 import { DOWNLOAD_TOKEN_FORMAT, downloadHeaders, parseDownloadResult } from './runtime/app-download';
 
@@ -71,6 +75,8 @@ export class AppStoreController {
     private readonly mcpExpose: AppMcpExposeService,
     // MC11：离线许可证导入（spec 直构不传时导入接口返回 404）
     @Optional() private readonly appLicenses?: AppLicenseService,
+    // MC19：应用开放接口（spec 直构不传时凭据调用一律 403）
+    @Optional() private readonly openApi?: AppOpenApiService,
   ) {}
 
   // ------------------------------------------------------------------
@@ -135,11 +141,17 @@ export class AppStoreController {
 
   @Post('stage')
   @HttpCode(HttpStatus.ACCEPTED)
-  @UseInterceptors(FileInterceptor('package', { storage: memStorage() }))
+  @UseInterceptors(FileInterceptor('package', { storage: jzappDiskStorage() }))
   async stagePackage(@UploadedFile() file: Express.Multer.File, @Req() req: any) {
-    this.requireAdmin(req);
+    // multer 先于鉴权落盘，鉴权失败须清理临时文件
+    try {
+      this.requireAdmin(req);
+    } catch (err) {
+      if (file?.path) fs.rmSync(file.path, { force: true });
+      throw err;
+    }
     if (!file) throw new BadRequestException('No package file uploaded');
-    return this.staging.start(this.writeTempFile(file));
+    return this.staging.start(file.path);
   }
 
   @Get('stage/:stageId')
@@ -243,20 +255,25 @@ export class AppStoreController {
   // ------------------------------------------------------------------
 
   @Post('apps/:appId/upgrade')
-  @UseInterceptors(FileInterceptor('package', { storage: memStorage() }))
+  @UseInterceptors(FileInterceptor('package', { storage: jzappDiskStorage() }))
   async upgradeApp(
     @Param('appId') appId: string,
     @UploadedFile() file: Express.Multer.File,
     @Req() req: any,
   ) {
-    this.requireAdmin(req);
-    if (!file) throw new BadRequestException('No package file uploaded');
-    const tmp = this.writeTempFile(file);
+    // multer 先于鉴权落盘，鉴权失败须清理临时文件
     try {
-      await this.upgrade.upgrade(appId, tmp);
+      this.requireAdmin(req);
+    } catch (err) {
+      if (file?.path) fs.rmSync(file.path, { force: true });
+      throw err;
+    }
+    if (!file) throw new BadRequestException('No package file uploaded');
+    try {
+      await this.upgrade.upgrade(appId, file.path);
       return { ok: true };
     } finally {
-      fs.rmSync(tmp, { force: true });
+      fs.rmSync(file.path, { force: true });
     }
   }
 
@@ -307,6 +324,52 @@ export class AppStoreController {
     await this.grants.setGrant(grant);
     await this.audit.log(appId, 'grant_change', req.user?.id ?? null, { permissionId, targetType, targetId, level });
     return { ok: true };
+  }
+
+  // ------------------------------------------------------------------
+  // T-P-27：按角色授权（设置「角色与权限」→ 应用权限）
+  // ------------------------------------------------------------------
+
+  /** 某角色在全部应用上的授权 */
+  @Get('roles/:roleId/grants')
+  async getRoleGrants(@Param('roleId') roleId: string, @Req() req: any) {
+    this.requireAppPerms(req);
+    return this.grants.listRoleGrants(roleId);
+  }
+
+  /** 把角色在一个应用上的授权设为 permissionIds（增补缺少的、撤销多余的） */
+  @Audit('set_role_app_grants', 'role')
+  @Put('roles/:roleId/grants/:appId')
+  async setRoleGrants(
+    @Param('roleId') roleId: string,
+    @Param('appId') appId: string,
+    @Body() body: any,
+    @Req() req: any,
+  ) {
+    this.requireAppPerms(req);
+    const ids = body?.permissionIds;
+    if (!Array.isArray(ids) || ids.some((x: unknown) => typeof x !== 'string' || !x)) {
+      throw new BadRequestException('permissionIds 必须是权限编号数组');
+    }
+    const result = await this.grants.setRoleAppPermissions(appId, roleId, ids);
+    if (result.added.length > 0 || result.removed.length > 0) {
+      await this.audit.log(appId, 'grant_change', req.user?.id ?? null, {
+        targetType: 'role', targetId: roleId, added: result.added, removed: result.removed,
+      });
+    }
+    return result;
+  }
+
+  /** 从来源角色复制全部应用授权到本角色（mode：merge 合并，replace 覆盖） */
+  @Audit('copy_role_app_grants', 'role')
+  @Post('roles/:roleId/grants/copy')
+  async copyRoleGrants(@Param('roleId') roleId: string, @Body() body: any, @Req() req: any) {
+    this.requireAppPerms(req);
+    const sourceRoleId = typeof body?.sourceRoleId === 'string' ? body.sourceRoleId : '';
+    const mode = (body?.mode ?? 'merge') as RoleGrantCopyMode;
+    if (!sourceRoleId) throw new BadRequestException('sourceRoleId 不能为空');
+    if (!ROLE_GRANT_COPY_MODES.includes(mode)) throw new BadRequestException('mode 只能是 merge 或 replace');
+    return this.grants.copyRoleGrants(sourceRoleId, roleId, mode);
   }
 
   // ------------------------------------------------------------------
@@ -362,9 +425,12 @@ export class AppStoreController {
    *
    * handler 格式 "ClassName.methodName"，必须在 manifest.backend.controllers[].handlers
    * 白名单中声明。鉴权：JWT（全局守卫）+ sys:admin 或应用授权。
+   * MC19：凭据令牌（集成账号）另须凭据有效、属于本应用、handler 在 manifest.openApi.handlers 中、没有超过每分钟上限；
+   * 不按 sys:admin 直通；每次调用写审计（结果与耗时）。
    * 返回值直接 JSON 序列化。
    */
   @Post('apps/:appId/invoke/:handler')
+  @OpenApiRoute()
   async invokeHandler(
     @Param('appId') appId: string,
     @Param('handler') handler: string,
@@ -388,8 +454,17 @@ export class AppStoreController {
     // 白名单校验
     assertHandlerDeclared(app, handler);
 
+    // MC19：凭据调用
+    const open: OpenCredentialClaim | undefined = req?.user?.openCredential;
+    if (open) {
+      if (!this.openApi) throw new ForbiddenException('应用开放接口不可用');
+      const quota = await this.openApi.authorizeInvoke(open, appId, app.manifest, handler);
+      req.res?.setHeader?.('X-RateLimit-Limit', String(quota.limit));
+      req.res?.setHeader?.('X-RateLimit-Remaining', String(quota.remaining));
+    }
+
     const principal = this.invocationContexts.fromRequest(req, `app-controller:${appId}`);
-    const isAdmin = principal?.permissions.includes('sys:admin') === true;
+    const isAdmin = !open && principal?.permissions.includes('sys:admin') === true;
     if (!isAdmin) {
       if (!principal) throw new ForbiddenException(`No grant for app ${appId}`);
       // handler 声明了 required permission 时按细粒度判定，否则回退 app 粒度（兼容旧 manifest）
@@ -409,7 +484,17 @@ export class AppStoreController {
       toolBridge: () => this.moduleRef.get(ToolBridgeService, { strict: false }),
       connections: (id, p) => this.connectionBindings.createClient(id, p),
     });
-    return call(body ?? {}, invocation);
+    if (!open) return call(body ?? {}, invocation);
+    const started = Date.now();
+    try {
+      const result = await call(body ?? {}, invocation);
+      await this.openApi!.logInvoke(appId, open, principal?.userId, handler, 200, Date.now() - started, invocation.requestId);
+      return result;
+    } catch (err: any) {
+      const status = typeof err?.getStatus === 'function' ? err.getStatus() : 500;
+      await this.openApi!.logInvoke(appId, open, principal?.userId, handler, status, Date.now() - started, invocation.requestId);
+      throw err;
+    }
   }
 
   // ------------------------------------------------------------------
@@ -618,9 +703,13 @@ export class AppStoreController {
     }
   }
 
-  private writeTempFile(file: Express.Multer.File): string {
-    const tmp = path.join(os.tmpdir(), `jzapp_upload_${crypto.randomBytes(4).toString('hex')}.jzapp`);
-    fs.writeFileSync(tmp, file.buffer);
-    return tmp;
-  }
+}
+
+/** .jzapp 上传落盘存储：大包（企业套件约 90MB）不进堆内存，避免容器 OOM */
+function jzappDiskStorage() {
+  return diskStorage({
+    destination: (_req, _file, cb) => cb(null, os.tmpdir()),
+    filename: (_req, _file, cb) =>
+      cb(null, `jzapp_upload_${Date.now()}_${crypto.randomBytes(4).toString('hex')}.jzapp`),
+  });
 }

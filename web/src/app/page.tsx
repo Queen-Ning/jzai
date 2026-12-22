@@ -189,56 +189,6 @@ export default function Home() {
     setEditingWelcome(false);
   };
 
-  // Navigation trace: catch unexpected redirects (no user interaction)
-  useEffect(() => {
-    // Intercept window.open
-    const origOpen = window.open.bind(window);
-    window.open = function (...args: any[]) {
-      console.warn('[NAV-TRACE] window.open:', args[0], new Error().stack);
-      return origOpen(...args);
-    } as typeof window.open;
-
-    // Catch page unload during streaming
-    const onBeforeUnload = () => {
-      const trace = {
-        ts: new Date().toISOString(),
-        url: window.location.href,
-        activeElement: document.activeElement?.tagName + (document.activeElement instanceof HTMLAnchorElement ? ' href=' + document.activeElement.href : ''),
-      };
-      console.error('[NAV-TRACE] beforeunload!', JSON.stringify(trace));
-      try { navigator.sendBeacon(`${MAIN_URL}/api/setup/nav-trace`, JSON.stringify(trace)); } catch {}
-    };
-    window.addEventListener('beforeunload', onBeforeUnload);
-
-    // Watch for injected meta-refresh or suspicious anchors
-    const observer = new MutationObserver((mutations) => {
-      for (const m of mutations) {
-        for (const node of Array.from(m.addedNodes)) {
-          if (node instanceof HTMLMetaElement && node.httpEquiv?.toLowerCase() === 'refresh') {
-            console.error('[NAV-TRACE] meta refresh injected!', node.content);
-          }
-        }
-      }
-    });
-    observer.observe(document.body, { childList: true, subtree: true });
-
-    // Intercept all click events on <a> tags to log programmatic clicks
-    const onClick = (e: MouseEvent) => {
-      const a = (e.target as Element)?.closest?.('a');
-      if (a?.href && !e.isTrusted) {
-        console.error('[NAV-TRACE] programmatic <a> click!', a.href, new Error().stack);
-      }
-    };
-    document.addEventListener('click', onClick, true);
-
-    return () => {
-      window.open = origOpen;
-      window.removeEventListener('beforeunload', onBeforeUnload);
-      observer.disconnect();
-      document.removeEventListener('click', onClick, true);
-    };
-  }, []);
-
   // Check setup phase on mount
   useEffect(() => {
     fetch(`${MAIN_URL}/api/setup/status`)

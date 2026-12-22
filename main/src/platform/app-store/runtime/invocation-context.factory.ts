@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import {
   createDevMcpPrincipal,
+  createOpenApiPrincipal,
   createSystemPrincipal,
   createUserPrincipal,
   InvocationPrincipal,
@@ -9,7 +10,9 @@ import {
 @Injectable()
 export class InvocationContextFactory {
   fromRequest(req: any, origin = 'http'): InvocationPrincipal | undefined {
-    return req?.user?.id ? createUserPrincipal(req.user, origin) : undefined;
+    if (!req?.user?.id) return undefined;
+    // MC19：凭据令牌的调用者为集成账号（delegated，带 credentialId）
+    return req.user.openCredential ? createOpenApiPrincipal(req.user, origin) : createUserPrincipal(req.user, origin);
   }
 
   forDevMcp(actorId: string): InvocationPrincipal {

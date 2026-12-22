@@ -1,20 +1,11 @@
-import { Controller, Get, Post, Body, UseGuards, Req, ForbiddenException, Logger, RawBodyRequest } from '@nestjs/common';
+import { Controller, Get, Post, Body, Req, ForbiddenException } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { SetupService } from './setup.service';
 import { Public } from '../platform/auth/public.decorator';
 
 @Controller('api/setup')
 export class SetupController {
-  private readonly logger = new Logger('NavTrace');
   constructor(private readonly setup: SetupService) {}
-
-  /** Receive navigation trace beacons from frontend */
-  @Public()
-  @Post('nav-trace')
-  navTrace(@Body() body: any) {
-    this.logger.error(`[NAV-TRACE] ${JSON.stringify(body)}`);
-    return { ok: true };
-  }
 
   /** Get current setup status (public — drives wizard UI) */
   @Public()

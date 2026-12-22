@@ -60,13 +60,15 @@ describe('T-P-02 appstore:host 门控', () => {
     expect(platform.buildFacade({ appId: 'com.acme.suite', platformCapabilities: ['appstore:host'] } as any)).toBeUndefined();
   });
 
-  it('只声明 appstore:host 也能取得门面；九个方法可被独立进程运行时代理（两层路径）', () => {
+  it('只声明 appstore:host 也能取得门面；十三个方法可被独立进程运行时代理（两层路径；MC19 加了开放接口凭据的四个）', () => {
     const { platform } = makePlatform({ apps: [] });
     const facade = platform.buildFacade({ appId: SUITE, platformCapabilities: ['appstore:host'] } as any);
     expect(Object.keys(facade!)).toEqual(['host']);
     expect(listPlatformMethods(facade).sort()).toEqual([
-      'host.getAppPermissions', 'host.getUserProfile', 'host.listHostedApps',
+      'host.createOpenCredential', 'host.getAppPermissions', 'host.getUserProfile', 'host.listHostedApps',
+      'host.listOpenCredentials',
       'host.listOrgUsers', 'host.listPermissionHolders', 'host.listUserManagerChains', 'host.listUserManagers',
+      'host.revokeOpenCredential', 'host.rotateOpenCredential',
       'host.searchOrg', 'host.uninstallApp',
     ]);
   });

@@ -67,7 +67,9 @@ export class AuthzController {
   @Get(':type/:id/subjects')
   async getSubjects(@Param('type') type: string, @Param('id') id: string, @Req() req: any) {
     const t = this.parseType(type);
-    await this.access.assertCanGrant(t, id, this.principalOf(req));
+    // 应用授权的选择器：持有 cfg:appPerms 的人在设置「角色与权限 → 按应用查看」里授予用户、角色、部门（T-P-27）
+    const appPermsManager = t === 'app' && (req.user?.role?.permissions ?? []).includes('cfg:appPerms');
+    if (!appPermsManager) await this.access.assertCanGrant(t, id, this.principalOf(req));
     const [users, roles, departments] = await Promise.all([
       this.db.query(`SELECT id, name, username FROM jz_users WHERE status = 'active' ORDER BY name`),
       this.db.query(`SELECT id, name FROM jz_roles ORDER BY name`),

@@ -659,6 +659,20 @@ export class AppValidatorService {
       }
     }
 
+    // ── MC19：开放接口的 handler 必须是已声明的 handler；接口说明的 handler 须在开放的 handler 中 ──
+    if (manifest.openApi) {
+      const handlers = (manifest.backend?.controllers ?? []).flatMap(c => c.handlers ?? []);
+      for (const h of manifest.openApi.handlers) {
+        if (!HANDLER_FORMAT.test(h) || !handlers.includes(h)) {
+          report('OPEN_API_HANDLER_UNKNOWN', `openApi.handlers "${h}" must be one of backend.controllers[].handlers`, h);
+        }
+      }
+      const describe = manifest.openApi.describeHandler;
+      if (describe !== undefined && !manifest.openApi.handlers.includes(describe)) {
+        report('OPEN_API_HANDLER_UNKNOWN', `openApi.describeHandler "${describe}" must be one of openApi.handlers`, describe);
+      }
+    }
+
     // ── 47 T-A-19：公开下载的 handler 必须是已声明的 handler，且只开放给首方包 ──
     const downloadHandler = manifest.downloads?.handler;
     if (downloadHandler !== undefined) {

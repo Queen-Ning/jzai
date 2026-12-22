@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Put, Delete, Body, Param, Req, UnauthorizedException, ForbiddenException } from '@nestjs/common';
+import { Controller, Get, Post, Put, Delete, Body, Param, Req, UnauthorizedException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { UserService, Permission } from './user.service';
 import { Public } from '../platform/auth/public.decorator';
 import { Audit } from '../common/audit.interceptor';
@@ -113,18 +113,19 @@ export class UserController {
 
   // ===== Roles =====
 
+  /** 角色列表：管理角色（cfg:users）或管理应用授权（cfg:appPerms，按角色授予应用权限时要选角色）均可读 */
   @Get('roles')
   listRoles(@Req() req: any) {
-    this.requirePermission(req, 'cfg:users');
+    this.requireAnyPermission(req, ['cfg:users', 'cfg:appPerms']);
     return this.userService.listRoles();
   }
 
   @Audit('create_role', 'role')
   @Post('roles')
-  createRole(@Req() req: any, @Body() body: { name: string; description: string; permissions: Permission[]; baseRoleId: string }) {
+  async createRole(@Req() req: any, @Body() body: { name: string; description: string; permissions: Permission[]; baseRoleId: string }) {
     this.requirePermission(req, 'cfg:users');
     try {
-      return this.userService.createRole(body.name, body.description, body.permissions, body.baseRoleId);
+      return await this.userService.createRole(body.name, body.description, body.permissions, body.baseRoleId);
     } catch (err: any) {
       throw new ForbiddenException(err.message);
     }
@@ -132,11 +133,25 @@ export class UserController {
 
   @Audit('update_role', 'role')
   @Put('roles/:id')
-  updateRole(@Req() req: any, @Param('id') id: string, @Body() body: any) {
+  async updateRole(@Req() req: any, @Param('id') id: string, @Body() body: any) {
     this.requirePermission(req, 'cfg:users');
     try {
-      return this.userService.updateRole(id, body);
+      return await this.userService.updateRole(id, body);
     } catch (err: any) {
+      throw new ForbiddenException(err.message);
+    }
+  }
+
+  /** 复制为新角色（T-P-27）：平台权限与全部应用授权一并复制，需同时持有 cfg:users 与 cfg:appPerms */
+  @Audit('copy_role', 'role')
+  @Post('roles/:id/copy')
+  async copyRole(@Req() req: any, @Param('id') id: string, @Body() body: { name?: string; description?: string }) {
+    this.requirePermission(req, 'cfg:users');
+    this.requirePermission(req, 'cfg:appPerms');
+    try {
+      return await this.userService.copyRole(id, body?.name ?? '', body?.description);
+    } catch (err: any) {
+      if (err instanceof NotFoundException) throw err;
       throw new ForbiddenException(err.message);
     }
   }
@@ -153,7 +168,7 @@ export class UserController {
 
   @Get('permissions')
   listPermissions(@Req() req: any) {
-    this.requirePermission(req, 'cfg:users');
+    this.requireAnyPermission(req, ['cfg:users', 'cfg:appPerms']);
     return this.userService.getAllPermissions();
   }
 
@@ -305,6 +320,13 @@ export class UserController {
   private requirePermission(req: any, permission: Permission) {
     const token = this.extractToken(req);
     if (!token || !this.userService.hasPermission(token, permission)) {
+      throw new ForbiddenException('权限不足');
+    }
+  }
+
+  private requireAnyPermission(req: any, permissions: Permission[]) {
+    const token = this.extractToken(req);
+    if (!token || !permissions.some(p => this.userService.hasPermission(token, p))) {
       throw new ForbiddenException('权限不足');
     }
   }

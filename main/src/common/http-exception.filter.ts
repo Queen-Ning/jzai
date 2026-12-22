@@ -18,6 +18,7 @@ export class GlobalExceptionFilter implements ExceptionFilter {
 
     let code: string | undefined;
     let details: unknown;
+    let oauth: { error: string; error_description: string } | undefined;
     if (exception instanceof HttpException) {
       status = exception.getStatus();
       const resp = exception.getResponse();
@@ -35,6 +36,10 @@ export class GlobalExceptionFilter implements ExceptionFilter {
       if (resp && typeof resp === 'object' && typeof (resp as any).code === 'string') code = (resp as any).code;
       // 结构化的错误明细（如应用 invoke 返回的逐项校验问题、冲突的原因）：异常响应对象带 details 时原样透出（企业套件 55 可视编辑）
       if (resp && typeof resp === 'object' && (resp as any).details !== undefined) details = (resp as any).details;
+      // MC19 换取令牌（POST /api/open/token）：OAuth 2.0 的错误体（RFC 6749 §5.2）带 error 与 error_description，原样透出
+      if (resp && typeof resp === 'object' && typeof (resp as any).error === 'string' && typeof (resp as any).error_description === 'string') {
+        oauth = { error: (resp as any).error, error_description: (resp as any).error_description };
+      }
     } else {
       status = HttpStatus.INTERNAL_SERVER_ERROR;
       message = '服务器内部错误';
@@ -46,6 +51,7 @@ export class GlobalExceptionFilter implements ExceptionFilter {
       ...(code ? { code } : {}),
       message,
       ...(details !== undefined ? { details } : {}),
+      ...(oauth ?? {}),
       timestamp: new Date().toISOString(),
       path: request.url,
     });

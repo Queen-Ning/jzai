@@ -265,6 +265,17 @@ export const AppManifestSchema = z.object({
     })
     .optional(),
   /**
+   * 应用开放接口（MC19）：第三方凭应用的访问凭据（client credentials 换取的令牌）可以调用的 handler，
+   * 须在 backend.controllers[].handlers 中（校验器以 OPEN_API_HANDLER_UNKNOWN 检查）；describeHandler 返回接口说明（如 OpenAPI），
+   * 须在 handlers 中。凭据调用的身份为凭据绑定的集成账号，权限照常按应用授权判定。
+   */
+  openApi: z
+    .object({
+      handlers: z.array(z.string()).max(500),
+      describeHandler: z.string().optional(),
+    })
+    .optional(),
+  /**
    * 一次性公开下载（47 T-A-19，仅首方包）：handler 为 "Class.method"，须在 backend.controllers[].handlers 中
    * （校验器以 DOWNLOAD_HANDLER_UNKNOWN、DOWNLOADS_NOT_FIRST_PARTY 检查）。主台的公开路由
    * GET /api/app-store/apps/{appId}/downloads/{token} 不经登录，以请求体 { input: { token } } 调用它（invocation 没有主体），

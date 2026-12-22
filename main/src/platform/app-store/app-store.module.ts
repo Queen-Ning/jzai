@@ -44,6 +44,8 @@ import { AppStoreController } from './app-store.controller';
 import { AppKbProxyController } from './app-kb-proxy.controller';
 import { AppConnectionBindingController } from './app-connection-binding.controller';
 import { AppServicePrincipalController } from './app-service-principal.controller';
+import { AppOpenApiService } from './services/app-open-api.service';
+import { AppOpenApiController } from './app-open-api.controller';
 
 @Module({
   // AuthzModule：DevMcpService 的 ResourceAccessService 是 @Optional 注入，不导入则为 undefined、工具授权检查不执行（MC01）
@@ -54,6 +56,8 @@ import { AppServicePrincipalController } from './app-service-principal.controlle
     AppConnectionBindingController,
     AppServicePrincipalController,
     DevMcpController,
+    // MC19：应用开放接口（换取令牌与凭据管理）
+    AppOpenApiController,
   ],
   providers: [
     AppRegistryService,
@@ -91,6 +95,7 @@ import { AppServicePrincipalController } from './app-service-principal.controlle
     AppConnectionBindingService,
     DevMcpService,
     DevUploadService,
+    AppOpenApiService,
   ],
   exports: [
     AppCapabilityModule,
@@ -112,6 +117,7 @@ import { AppServicePrincipalController } from './app-service-principal.controlle
     PackageSignatureService,
     // MC07：InboxModule 写快捷动作审计
     AppAuditService,
+    AppOpenApiService,
   ],
 })
 export class AppStoreModule {}

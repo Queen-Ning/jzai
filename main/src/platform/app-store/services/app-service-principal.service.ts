@@ -223,6 +223,8 @@ export class AppServicePrincipalService {
       }
       return resolved;
     }
+    // MC19：凭据调用在 invoke 时已核对凭据（吊销与过期即时生效），这里不再按委派记录解析
+    if (principal.type === 'delegated' && principal.credentialId) return principal;
     if (principal.type === 'delegated') {
       const id = principal.principalId.replace(/^delegation:/, '');
       const resolved = await this.resolveDelegation(appId, id, principal.origin);

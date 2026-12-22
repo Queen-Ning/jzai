@@ -22,7 +22,10 @@ export type AuditAction =
   | 'license_import' | 'license_readonly' | 'license_deactivated' | 'license_restored' | 'license_restore_blocked'
   // MC16：隔离插件运行平台（app_id 为首方宿主，detail 记托管应用、制品与摘要；不记插件输入输出与密钥）
   | 'sandbox_prepare' | 'sandbox_prepare_rejected' | 'sandbox_invoke' | 'sandbox_bridge_denied'
-  | 'sandbox_http' | 'sandbox_dispose' | 'sandbox_runtime';
+  | 'sandbox_http' | 'sandbox_dispose' | 'sandbox_runtime'
+  // MC19：应用开放接口（凭据的管理、换取令牌、凭据调用与拒绝；不记密钥与请求体）
+  | 'open_api_credential_create' | 'open_api_credential_rotate' | 'open_api_credential_revoke'
+  | 'open_api_token' | 'open_api_invoke' | 'open_api_denied';
 
 export interface AuditEntry {
   id: string;
@@ -58,7 +61,8 @@ export class AppAuditService {
 
   private isSensitiveKey(key: string): boolean {
     const k = key.toLowerCase();
-    if (/tokenid/.test(k)) return false;
+    // tokenId、credentialId 是编号，不是密钥
+    if (/tokenid|credentialid/.test(k)) return false;
     return /secret|password|credential|api[-_]?key|authorization|token/.test(k);
   }
 

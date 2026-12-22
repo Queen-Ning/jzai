@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
-import { ThrottlerModule, ThrottlerGuard } from '@nestjs/throttler';
+import { ThrottlerModule } from '@nestjs/throttler';
+import { AppThrottlerGuard } from './platform/auth/app-throttler.guard';
 import { ScheduleModule } from '@nestjs/schedule';
 import { APP_GUARD, APP_FILTER, APP_INTERCEPTOR } from '@nestjs/core';
 
@@ -71,7 +72,8 @@ import { AppBootstrapService } from './app-bootstrap.service';
   ],
   providers: [
     AppBootstrapService,
-    { provide: APP_GUARD, useClass: ThrottlerGuard },
+    // MC19：凭据令牌的调用不按 IP 限流（按凭据限流）
+    { provide: APP_GUARD, useClass: AppThrottlerGuard },
     { provide: APP_GUARD, useClass: JwtAuthGuard },
     // JwtAuthGuard 之后：只对带 @RequirePermission 注解的端点生效（P1 权限体系）
     { provide: APP_GUARD, useClass: PermissionsGuard },

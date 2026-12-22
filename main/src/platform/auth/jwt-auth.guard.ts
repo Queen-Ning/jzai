@@ -1,7 +1,8 @@
-import { Injectable, CanActivate, ExecutionContext, UnauthorizedException } from '@nestjs/common';
+import { Injectable, CanActivate, ExecutionContext, ForbiddenException, UnauthorizedException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { UserService } from '../../user/user.service';
 import { IS_PUBLIC_KEY } from './public.decorator';
+import { OPEN_API_ROUTE_KEY } from './open-api-route.decorator';
 
 @Injectable()
 export class JwtAuthGuard implements CanActivate {
@@ -44,6 +45,10 @@ export class JwtAuthGuard implements CanActivate {
       throw new UnauthorizedException('令牌无效或已过期');
     }
 
+    // MC19：凭据令牌只能调用应用开放接口（标注 @OpenApiRoute 的路由）
+    if ((user as any).openCredential && !this.reflector.getAllAndOverride<boolean>(OPEN_API_ROUTE_KEY, [handler, context.getClass()])) {
+      throw new ForbiddenException('访问凭据的令牌只能调用应用开放接口');
+    }
     // Attach user to request for downstream use
     request.user = user;
     return true;

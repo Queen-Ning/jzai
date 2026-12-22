@@ -113,7 +113,10 @@ export function buildAppTree(apps: InstalledAppLite[], locale = 'zh'): AppTreeNo
   return nodes;
 }
 
-export function matchesPermission(p: PermissionGrantSummary, query: string): boolean {
+/** 分组、搜索用到的权限项字段（应用权限页的汇总项与角色权限页的清单项都满足） */
+export type PermissionItemBase = Pick<PermissionGrantSummary, 'id' | 'label' | 'description' | 'group' | 'undeclared'>;
+
+export function matchesPermission(p: PermissionItemBase, query: string): boolean {
   const q = query.trim().toLowerCase();
   if (!q) return true;
   return [p.id, p.label?.zh, p.label?.en, p.description?.zh, p.description?.en]
@@ -122,17 +125,17 @@ export function matchesPermission(p: PermissionGrantSummary, query: string): boo
 
 export type PermissionGroupKey = PermissionGroup | 'undeclared';
 
-export interface PermissionGroupView {
+export interface PermissionGroupView<T extends PermissionItemBase = PermissionGrantSummary> {
   group: PermissionGroupKey;
   label: string;
-  items: PermissionGrantSummary[];
+  items: T[];
 }
 
 export const UNDECLARED_GROUP_LABEL = '已从清单删除（仍有授权记录，只能撤销）';
 
 /** 按固定顺序分组并按搜索词过滤；已从清单删除的项单独一组排在最后；没有项的分组不返回；组内保持后端给出的顺序 */
-export function groupPermissions(perms: PermissionGrantSummary[], query = ''): PermissionGroupView[] {
-  const views: PermissionGroupView[] = [];
+export function groupPermissions<T extends PermissionItemBase>(perms: T[], query = ''): PermissionGroupView<T>[] {
+  const views: PermissionGroupView<T>[] = [];
   const visible = perms.filter(p => matchesPermission(p, query));
   for (const group of PERMISSION_GROUP_ORDER) {
     const items = visible.filter(p => !p.undeclared && (PERMISSION_GROUP_ORDER.includes(p.group) ? p.group : 'other') === group);

@@ -27,6 +27,12 @@ describe('GlobalExceptionFilter', () => {
     expect(run(new BadRequestException('格式不对')).body).not.toHaveProperty('details');
   });
 
+  it('MC19：OAuth 2.0 的错误体透出 error 与 error_description；没有时不加', () => {
+    const r = run(new HttpException({ error: 'invalid_client', error_description: '凭据无效' }, HttpStatus.UNAUTHORIZED));
+    expect(r.status).toBe(401);
+    expect(r.body).toMatchObject({ statusCode: 401, error: 'invalid_client', error_description: '凭据无效' });
+    expect(run(new BadRequestException('格式不对')).body).not.toHaveProperty('error_description');
+  });
   it('非 HttpException 为 500，不透出内部信息', () => {
     const r = run(Object.assign(new Error('boom'), { details: 'secret' }));
     expect(r.status).toBe(500);

@@ -3,6 +3,7 @@ import { DbService } from '../../../db/db.service';
 import { AppRegistryService } from './app-registry.service';
 import type { InvocationPrincipal } from '../runtime/invocation-principal';
 import { PERMISSION_GROUPS, PermissionGroup } from '../validators/manifest.schema';
+import { copyRoleAppGrants, type RoleGrantCopyMode } from './role-app-grants';
 
 export type GrantLevel = 'none' | 'user' | 'admin';
 export type GrantTargetType = 'user' | 'department' | 'role';
@@ -32,6 +33,13 @@ export interface PermissionGrantSummary {
   users: PermissionGrantTarget[];
   roles: PermissionGrantTarget[];
   departments: PermissionGrantTarget[];
+}
+
+/** 角色在某应用上的一条授权（T-P-27 listRoleGrants） */
+export interface RoleAppGrant {
+  appId: string;
+  permissionId: string;
+  level: Exclude<GrantLevel, 'none'>;
 }
 
 export interface AppGrant {
@@ -188,6 +196,89 @@ export class AppGrantService {
       // 双写失败不阻断旧表语义（表缺失/约束异常时降级为仅旧表）
       this.logger.warn(`resource_grants dual-write failed for app ${grant.appId}: ${err.message}`);
     }
+  }
+
+  // ------------------------------------------------------------------
+  // T-P-27：按角色授权（设置「角色与权限」→ 应用权限）
+  // ------------------------------------------------------------------
+
+  /** 某角色在全部应用上的授权（不含 level none） */
+  async listRoleGrants(roleId: string): Promise<RoleAppGrant[]> {
+    await this.assertRoleExists(roleId);
+    const res = await this.db.query(
+      `SELECT app_id AS "appId", permission_id AS "permissionId", level
+       FROM jz_app_grants
+       WHERE target_type = 'role' AND target_id = $1 AND level <> 'none'
+       ORDER BY app_id, created_at, permission_id`,
+      [roleId],
+    );
+    return res.rows;
+  }
+
+  /**
+   * 把角色在一个应用上的授权设为 permissionIds（增补缺少的、撤销多余的；已有项的级别不变）。
+   * 新增项必须在 manifest 中声明，否则整体拒绝、不写任何一条；撤销不要求仍在 manifest 中。
+   */
+  async setRoleAppPermissions(appId: string, roleId: string, permissionIds: string[]): Promise<{ added: string[]; removed: string[] }> {
+    const app = await this.registry.findOne(appId);
+    if (!app) throw new NotFoundException(`App ${appId} not found`);
+    await this.assertRoleExists(roleId);
+
+    const wanted = [...new Set(permissionIds)];
+    const current = new Set<string>((await this.db.query(
+      `SELECT permission_id FROM jz_app_grants
+       WHERE app_id = $1 AND target_type = 'role' AND target_id = $2 AND level <> 'none'`,
+      [appId, roleId],
+    )).rows.map(r => r.permission_id));
+    const added = wanted.filter(id => !current.has(id));
+    const removed = [...current].filter(id => !wanted.includes(id));
+
+    const declared = new Set(app.manifest?.permissions?.map(p => p.id) ?? []);
+    const unknown = added.filter(id => !declared.has(id));
+    if (unknown.length > 0) {
+      throw new BadRequestException(`Permission ${unknown.join(', ')} not declared in manifest`);
+    }
+    if (added.length === 0 && removed.length === 0) return { added, removed };
+
+    await this.db.transaction(async client => {
+      if (removed.length > 0) {
+        await client.query(
+          `DELETE FROM jz_app_grants
+           WHERE app_id = $1 AND target_type = 'role' AND target_id = $2 AND permission_id = ANY($3::text[])`,
+          [appId, roleId, removed],
+        );
+      }
+      for (const permissionId of added) {
+        await client.query(
+          `INSERT INTO jz_app_grants (app_id, permission_id, target_type, target_id, level)
+           VALUES ($1, $2, 'role', $3, 'user')
+           ON CONFLICT (app_id, permission_id, target_type, target_id)
+           DO UPDATE SET level = 'user' WHERE jz_app_grants.level = 'none'`,
+          [appId, permissionId, roleId],
+        );
+      }
+    });
+    for (const permissionId of removed) {
+      await this.mirrorToResourceGrants({ appId, permissionId, targetType: 'role', targetId: roleId, level: 'none' });
+    }
+    for (const permissionId of added) {
+      await this.mirrorToResourceGrants({ appId, permissionId, targetType: 'role', targetId: roleId, level: 'user' });
+    }
+    return { added, removed };
+  }
+
+  /** 把来源角色在全部应用上的授权复制给目标角色（merge 保留目标已有授权，replace 先清空） */
+  async copyRoleGrants(sourceRoleId: string, targetRoleId: string, mode: RoleGrantCopyMode): Promise<{ copied: number }> {
+    if (sourceRoleId === targetRoleId) throw new BadRequestException('来源角色与目标角色相同');
+    await this.assertRoleExists(sourceRoleId);
+    await this.assertRoleExists(targetRoleId);
+    const copied = await this.db.transaction(client => copyRoleAppGrants(client, sourceRoleId, targetRoleId, mode));
+    return { copied };
+  }
+
+  private async assertRoleExists(roleId: string): Promise<void> {
+    const res = await this.db.query('SELECT 1 FROM jz_roles WHERE id = $1', [roleId]);
+    if (res.rows.length === 0) throw new NotFoundException(`角色 ${roleId} 不存在`);
   }
 
   async hasPermission(appId: string, permissionId: string, userId: string): Promise<boolean> {

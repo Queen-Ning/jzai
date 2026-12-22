@@ -12,6 +12,10 @@ export interface InvocationPrincipal {
   readonly delegatedBy?: string;
   readonly servicePrincipalId?: string;
   readonly tokenId?: string;
+  /** MC19：应用开放接口的凭据调用（type 为 delegated，身份为凭据绑定的集成账号） */
+  readonly credentialId?: string;
+  /** MC19：凭据的子范围（应用自定，如企业套件的用户应用码） */
+  readonly credentialScopeRef?: string | null;
   readonly issuedAt: number;
   readonly expiresAt?: number;
 }
@@ -62,6 +66,30 @@ export function createUserPrincipal(user: UserPrincipalSource, origin: string): 
     scopes: [],
     origin,
     tokenId: user.tokenId,
+    issuedAt: user.issuedAt ?? Date.now(),
+    expiresAt: user.expiresAt,
+  });
+}
+
+/** MC19：凭据令牌的调用者（集成账号，代表凭据）；部门成员由授权判定按用户查 */
+export function createOpenApiPrincipal(
+  user: UserPrincipalSource & { openCredential: { id: string; appId: string; scopeRef: string | null } },
+  origin: string,
+): InvocationPrincipal {
+  const roleId = user.role?.id ?? user.roleId;
+  return createInvocationPrincipal({
+    type: 'delegated',
+    principalId: `open:${user.openCredential.id}`,
+    userId: user.id,
+    roleIds: roleId ? [roleId] : [],
+    departmentIds: user.departmentIds,
+    // 不带主台的角色权限（如 sys:admin）：凭据调用只按应用授权判定
+    permissions: [],
+    scopes: ['app:invoke'],
+    origin,
+    delegatedBy: `credential:${user.openCredential.id}`,
+    credentialId: user.openCredential.id,
+    credentialScopeRef: user.openCredential.scopeRef,
     issuedAt: user.issuedAt ?? Date.now(),
     expiresAt: user.expiresAt,
   });

@@ -24,6 +24,7 @@ import { RESERVED_NAMESPACE_LABEL, isFirstPartyAppId } from '../first-party';
 import { HOSTED_BY_TAG_PREFIX } from '../app-state';
 import { AppAuditService } from './app-audit.service';
 import { AppGrantService } from './app-grant.service';
+import { AppOpenApiService, type OpenCredentialCreateInput, type OpenCredentialInfo, type OpenCredentialSecret } from './app-open-api.service';
 import { loadActiveUser, userPrincipalOf } from './active-user';
 import {
   MANAGER_CHAIN_USERS_LIMIT, checkUserIds, listOrgUsers, managerChains, managersOf, searchOrg,
@@ -150,6 +151,15 @@ export interface AppPlatformFacade {
     listUserManagerChains(userIds: string[], depth: number): Promise<Record<string, string[][]>>;
     /** 按关键字查用户、角色、部门、岗位（分页，给出总数；用户排除停用的），或按编号取名称（用户带 active） */
     searchOrg(query: OrgSearchQuery): Promise<OrgSearchResult>;
+    /**
+     * MC19 应用开放接口：调用方自己的访问凭据（第三方凭它调用调用方 manifest.openApi.handlers 中的 handler）。
+     * 须声明 openApi；scopeRef 为调用方自定的子范围（企业套件为用户应用码）；actorId 记入审计。
+     * 新建与轮换的结果只在这一次带密钥（clientSecret）。
+     */
+    listOpenCredentials(opts?: { scopeRef?: string | null }): Promise<OpenCredentialInfo[]>;
+    createOpenCredential(input: OpenCredentialCreateInput, actorId: string | null): Promise<OpenCredentialSecret>;
+    rotateOpenCredential(id: string, actorId: string | null, graceHours?: number): Promise<OpenCredentialSecret>;
+    revokeOpenCredential(id: string, actorId: string | null): Promise<OpenCredentialInfo>;
   };
   /**
    * Temporal 平台组件（platform:temporal，MC13）：只返回连接参数，主台不引用 Temporal SDK。
@@ -288,6 +298,10 @@ export class AppPlatformService {
         listOrgUsers: query => this.listOrgUsers(caller, query),
         listUserManagerChains: (userIds, depth) => this.listUserManagerChains(caller, userIds, depth),
         searchOrg: query => this.searchOrg(caller, query),
+        listOpenCredentials: opts => this.openApi().list(caller, opts ?? {}),
+        createOpenCredential: (input, actorId) => this.openApi().create(caller, input, actorId),
+        rotateOpenCredential: (id, actorId, graceHours) => this.openApi().rotate(caller, id, actorId, graceHours),
+        revokeOpenCredential: (id, actorId) => this.openApi().revoke(caller, id, actorId),
       };
     }
     if (caps.includes('platform:temporal')) {
@@ -504,6 +518,11 @@ export class AppPlatformService {
     }
     await this.registry.updateStatus(appId, status);
     if (runtime && status === 'license_expired') await runtime.applyStatus(appId, app.status, status);
+  }
+
+  /** MC19：经 ModuleRef 惰性取得（同一模块，避免改构造参数） */
+  private openApi(): AppOpenApiService {
+    return this.moduleRef.get(AppOpenApiService, { strict: false });
   }
 
   private licenseRuntime(): AppLicenseRuntimeService | undefined {
